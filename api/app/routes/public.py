@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from api.app.db import DbSession
 from api.app.errors import ApiError
-from api.app.models import Channel, Recording
+from api.app.models import Channel, Recording, Transcription, TranscriptionSegment
 from api.app.queries import public_transcriptions
 from api.app.timefmt import iso
 
@@ -105,3 +105,24 @@ def _preview(text: str | None) -> str | None:
         return None
     flat = " ".join(text.split())
     return flat if len(flat) <= PREVIEW_CHARS else flat[:PREVIEW_CHARS] + "…"
+
+
+@router.get("/recordings/{recording_id}/transcription")
+def get_transcription(recording_id: str, s: DbSession):
+    rid = _parse_uuid(recording_id)
+    t = None
+    if rid is not None:
+        t = s.scalars(public_transcriptions()
+                      .join(Recording, Recording.id == Transcription.recording_id)
+                      .join(Channel, Channel.id == Recording.channel_id)
+                      .where(Transcription.recording_id == rid,
+                             Channel.is_active.is_(True))).first()
+    if t is None:
+        raise ApiError(404, "逐字稿不存在或尚未完成")
+    segs = s.scalars(select(TranscriptionSegment)
+                     .where(TranscriptionSegment.transcription_id == t.id)
+                     .order_by(TranscriptionSegment.sequence)).all()
+    return {"recording_id": str(t.recording_id), "status": t.status,
+            "full_text": t.full_text, "edited_at": iso(t.edited_at),
+            "segments": [{"id": str(g.id), "sequence": g.sequence, "start_ms": g.start_ms,
+                          "end_ms": g.end_ms, "text": g.text} for g in segs]}
