@@ -10,6 +10,8 @@ class WorkerSettings:
     import_roots: list[str]
     storage_root: str
     import_interval_minutes: int = 5
+    transcribe_engine: str = "faster_whisper"
+    transcribe_model: str = "small"
 
     @classmethod
     def from_env(cls) -> "WorkerSettings":
@@ -18,4 +20,6 @@ class WorkerSettings:
             import_roots=[r.strip() for r in os.environ.get("IMPORT_ROOTS", "/audio").split(",")
                           if r.strip()],
             storage_root=os.environ.get("STORAGE_ROOT", "/var/lib/radio-timeline/audio"),
+            transcribe_engine=os.environ.get("TRANSCRIBE_ENGINE", "faster_whisper"),
+            transcribe_model=os.environ.get("TRANSCRIBE_MODEL", "small"),
         )

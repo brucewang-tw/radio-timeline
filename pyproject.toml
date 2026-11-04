@@ -13,7 +13,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-worker = ["faster-whisper>=1.0"]
+worker = [
+    "av>=11,<16",
+    "faster-whisper>=1.0",
+]
 
 [dependency-groups]
 dev = ["ruff>=0.6", "pytest>=8"]
