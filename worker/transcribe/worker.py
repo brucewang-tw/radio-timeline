@@ -6,7 +6,7 @@ pending → processing → completed（completed 即自動公開，F-007）。
 - 空白結果：completed、full_text=""、無 segments。
 - 音訊無法讀取（檔案不存在或 ffprobe 失敗）：recording → error；transcription → failed
   （不可轉錄，重試無意義）。
-- 引擎失敗：交給 `on_failure`（TK-14 實作自動重試）。
+- 引擎失敗或逾時：`on_failure` 自動重試（TK-14，見 retry.py）。
 """
 
 from __future__ import annotations
@@ -26,6 +26,12 @@ from sqlalchemy.orm import sessionmaker
 from api.app.models import Recording, Transcription, TranscriptionSegment
 from worker.importer.ingest import InvalidAudio, probe_duration_ms
 from worker.transcribe.engine import TranscriptionEngine
+from worker.transcribe.retry import (
+    TranscriptionTimeout,
+    call_with_timeout,
+    next_state,
+    timeout_seconds,
+)
 from worker.transcribe.segmenter import segment
 
 log = logging.getLogger("radio_timeline.transcribe")
@@ -62,6 +68,17 @@ class TranscriptionWorker:
         self.concurrency = max(1, int(concurrency))
         self.now = now
         self.probe = probe
+        self.timeout_fn = timeout_seconds
+        self._stuck: list = []  # 逾時後仍在跑的引擎執行緒
+
+    # ---- retry_wait 到期 ------------------------------------------------
+    def promote_due(self) -> int:
+        """retry_wait 且 next_retry_at <= now → pending。"""
+        with self.factory.begin() as s:
+            res = s.execute(update(Transcription).where(
+                Transcription.status == "retry_wait",
+                Transcription.next_retry_at <= self.now()).values(status="pending"))
+            return res.rowcount or 0
 
     # ---- 認領 ----------------------------------------------------------
     def claim(self, limit: int) -> list[uuid.UUID]:
@@ -79,8 +96,13 @@ class TranscriptionWorker:
         return ids
 
     def tick(self) -> list[Outcome]:
-        """一輪：認領並處理，回傳每筆結果。"""
-        ids = self.claim(self.concurrency)
+        """一輪：retry_wait 到期轉 pending → 認領並處理，回傳每筆結果。"""
+        self.promote_due()
+        self._stuck = [t for t in self._stuck if t.is_alive()]
+        free = self.concurrency - len(self._stuck)  # 逾時仍在跑的引擎佔用並行額度
+        if free <= 0:
+            return []
+        ids = self.claim(free)
         if not ids:
             return []
         if len(ids) == 1:
@@ -107,7 +129,12 @@ class TranscriptionWorker:
             raise AudioUnreadable(str(e)) from e
 
     def run_engine(self, path: str, duration_ms: int):
-        return self.engine.transcribe(path)
+        try:
+            return call_with_timeout(lambda: self.engine.transcribe(path),
+                                     self.timeout_fn(duration_ms))
+        except TranscriptionTimeout as e:
+            self._stuck.append(e.thread)
+            raise
 
     def process(self, tid: uuid.UUID) -> Outcome:
         rid, key, duration_ms = self._load(tid)
@@ -147,11 +174,13 @@ class TranscriptionWorker:
             s.execute(update(Recording).where(Recording.id == rid).values(status="error"))
 
     def on_failure(self, tid: uuid.UUID, err: str) -> Outcome:
-        """引擎失敗（TK-13 暫行：直接 failed；TK-14 改為自動重試）。"""
+        """retry_count+1、記 last_error；<3 → retry_wait（1／5 分鐘），達 3 → failed。"""
         with self.factory.begin() as s:
-            s.execute(update(Transcription).where(Transcription.id == tid).values(
-                status="failed", last_error=err))
-        return Outcome(tid, "failed", err)
+            t = s.get(Transcription, tid, with_for_update=True)
+            count = t.retry_count + 1
+            status, nxt = next_state(count, self.now())
+            t.retry_count, t.status, t.next_retry_at, t.last_error = count, status, nxt, err
+        return Outcome(tid, status, err)
 
     def recover_stale(self) -> int:
         """worker 啟動時：上次程序中斷留下的 processing 改回 pending。"""
