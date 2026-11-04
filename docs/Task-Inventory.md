@@ -1,6 +1,6 @@
 # Task Inventory｜radio-timeline（B 最小版本＋A 完整版）
 
-- 文件版本：0.1
+- 文件版本：0.2
 - 日期：2026-11-04
 - 依據：PRD 0.5、SDD 0.4、Spec 0.4（第 14.1 節 B 範圍）、待確認事項.md
 - 範圍：F-001、F-002（單頻道）、F-005、F-006、F-007、F-008、F-009（只做自動重試）；M0、M1、M2、M3（公開 API 子集）、M4（單泳道、逐字稿、點句播放）
@@ -112,7 +112,7 @@ graph TD
 | 11 | TK-11 | 轉錄引擎介面與 faster-whisper 實作 | M2 | TK-03 | B+A |
 | 12 | TK-12 | 切句、時間戳正規化、轉繁體 | M2 | TK-11 | B+A |
 | 13 | TK-13 | 轉錄 worker 與狀態機（含自動公開） | M2 | TK-10, TK-12 | B+A |
-| 14 | TK-14 | 自動重試 1/5/15 分鐘與逾時 | M2 | TK-13 | B+A |
+| 14 | TK-14 | 自動重試 1/5 分鐘與逾時 | M2 | TK-13 | B+A |
 | 15 | TK-15 | 手動重試 CLI | M2 | TK-14 | B+A |
 | 16 | TK-16 | 公開 API：channels、recordings | M3 | TK-04, TK-13 | B+A |
 | 17 | TK-17 | 公開 API：transcription | M3 | TK-16 | B+A |
@@ -196,12 +196,12 @@ graph TD
 - **範圍**：B+A
 - **前置 Task**：TK-03
 - **任務目標**：用設定檔或 seed migration 預建 1 個頻道（14.1：不做頻道 CRUD）。
-- **Scope**：seed 的 channel_key、name、frequency_mhz、sort_order、is_active=true；可重複執行，不產生重複資料。
+- **Scope**：seed 的 channel_key=`145mhz`、name=「緊急頻道」、frequency_mhz=145、sort_order=1、is_active=true；可重複執行，不產生重複資料。
 - **Non-scope**：頻道 CRUD API 或 UI、多頻道。
 - **可能影響**：`migrations/` 或 `deploy/seed_channel.*`、設定檔。
 - **不可碰**：`/api/admin/channels`。
 - **驗收方式**：`select channel_key, is_active from channels` 只有 1 筆；seed 連跑兩次仍只有 1 筆。
-- **完成回報**：依第 1 節格式，寫明使用的 channel_key。channel_key 的實際值文件沒有定義，見 P-06。
+- **完成回報**：依第 1 節格式，寫明使用的 channel_key（`145mhz`，P-06 已解決）。
 - **下一步**：交接 TK-06，產物為 channel_key。
 
 ### TK-06｜檔名解析器（`ymd_channel_time`）
@@ -300,16 +300,16 @@ graph TD
 - **完成回報**：依第 1 節格式。
 - **下一步**：交接 TK-14、TK-16，產物為 completed 資料。
 
-### TK-14｜自動重試 1／5／15 分鐘與逾時
+### TK-14｜自動重試 1／5 分鐘與逾時
 - **範圍**：B+A
 - **前置 Task**：TK-13
 - **任務目標**：失敗時自動重試，最多 3 次。
-- **Scope**：processing 失敗後，retry_count 加 1，記錄 last_error；retry_count 小於 3 時進入 retry_wait 並設定 next_retry_at（1、5、15 分鐘），到期後回到 pending；達 3 次時改為 failed；單檔逾時為音長的 5 倍，至少 120 秒，逾時視為失敗。
+- **Scope**：processing 失敗後，retry_count 加 1，記錄 last_error；retry_count 小於 3 時進入 retry_wait 並設定 next_retry_at（第 1 次失敗 1 分鐘、第 2 次失敗 5 分鐘），到期後回到 pending；達 3 次時改為 failed；單檔逾時為音長的 5 倍，至少 120 秒，逾時視為失敗。
 - **Non-scope**：手動重試 API（T-021、T-022）。
 - **可能影響**：`worker/transcribe/worker.py`、`worker/transcribe/retry.py`、測試。
 - **不可碰**：Spec 5.2 的狀態機定義。
 - **驗收方式**：用 mock 引擎強制失敗並凍結時間，驗證 T-019（retry_wait，1 分鐘後重試）與 T-020（連續 3 次失敗後為 failed）。
-- **完成回報**：依第 1 節格式。重試次數與 failed 的對應有歧義，見 P-05。
+- **完成回報**：依第 1 節格式。第 3 次失敗即 failed（P-05 已解決）。
 - **下一步**：交接 TK-15。
 
 ### TK-15｜手動重試 CLI
@@ -656,11 +656,15 @@ graph TD
 - **P-02 health 與 F-017**：B 範圍排除 F-017（health），但 M0 的驗收是「VM 上 health 200」，T-045 也要求 health 200。本清單在 TK-04 實作最小版 health（只檢查 db），磁碟告警與 queue 統計不做。
 - **P-03 M1／M2「全」與「不開放管理端點」互相衝突**：M1 包含「管理匯入 API」，M2 的驗收包含 T-021、T-022（管理重試 API），但 14.1 寫明不開放管理端點，手動重試改用 CLI。本清單以 14.1 為準：匯入改用 CLI 觸發（TK-10），重試改用 CLI（TK-15），T-021 與 T-022 不驗收。
 - **P-04 M3 子集的範圍**：14.1 的 M3 只列 recordings、逐字稿、音訊 Range，沒有列 `GET /api/channels` 與 `/api/health`，但前端泳道標籤需要頻道名稱，T-045 也需要 health。本清單兩者都納入。此外 B 不做清除，410 與 T-011 實際上不會觸發，只在 API 預留。
-- **P-05 重試次數的語意**：Spec 5.2 寫「retry_count < 3 → retry_wait，達 3 → failed」，間隔有 1、5、15 分鐘三個值。照此規則，第 3 次失敗就直接 failed，15 分鐘的間隔永遠用不到。T-020 寫「連續失敗 3 次 → failed」，與 5.2 一致，但和「自動重試 3 次」（Q-14）可能要失敗 4 次才 failed 的理解不同。請 Bruce 確認。
-- **P-06 預置頻道的值沒有定義**：14.1 只寫「預建 1 個頻道」，沒有給 channel_key、名稱與頻率，`twr`／塔台／118.1 只是 Spec 裡的範例。TK-05 需要 Bruce 提供實際值，否則先用 `twr` 並標示為暫定。
+- **P-05 重試次數的語意**（**已解決** 2026-11-04：Bruce 確認第 3 次失敗即 failed；間隔只用 1、5 分鐘，Spec 9 章／SDD 6.2 已更新）：Spec 5.2 寫「retry_count < 3 → retry_wait，達 3 → failed」，間隔有 1、5、15 分鐘三個值。照此規則，第 3 次失敗就直接 failed，15 分鐘的間隔永遠用不到。T-020 寫「連續失敗 3 次 → failed」，與 5.2 一致，但和「自動重試 3 次」（Q-14）可能要失敗 4 次才 failed 的理解不同。請 Bruce 確認。
+- **P-06 預置頻道的值沒有定義**（**已解決** 2026-11-04：`145mhz`／緊急頻道／145 MHz）：14.1 只寫「預建 1 個頻道」，沒有給 channel_key、名稱與頻率，`twr`／塔台／118.1 只是 Spec 裡的範例。TK-05 需要 Bruce 提供實際值，否則先用 `twr` 並標示為暫定。
 - **P-07 brief 的對應與文件不符**：F-007 在 Spec 中是「轉錄完成自動公開」，不是保留天數設定（保留天數是 F-011，不在 B 範圍）。T-010 是「點句播放」，不是音訊到期提示（到期提示是 T-011，不在 B 範圍）。本清單依文件撰寫，沒有保留天數設定 Task，也沒有到期提示 Task。保留天數只在 TK-03 寫入 settings 初始值 14。
 - **P-08 文件版本互相引用不一致**：Spec 0.4 的標頭寫「對應 PRD 0.4、SDD 0.3」，SDD 0.4 寫「對應 PRD 0.4、Spec 0.3」，實際最新版本是 PRD 0.5、SDD 0.4、Spec 0.4。
 - **P-09 「同內容不同路徑」要更新哪些欄位**：Spec 6.2 只寫更新 source_path，SDD 5.3 寫「更新 source_path／storage_key 對應」。本清單照 Spec，只更新 source_path。
 - **P-10 Nginx 在 B 的角色**：M0 要安裝 Nginx，但 B 不需要管理端驗證。本清單讓 Nginx 只做公開路徑代理，並封鎖 `/admin` 與 `/api/admin/`（TK-23）。這是推論，不是文件明文。
 - **P-11 編號與章節順序**：TK-03（DB）排在 TK-04（API 骨架）之前執行，但第 4 節明細中 TK-04 的段落寫在 TK-03 前面。請以「前置 Task」欄與第 3 節順序為準。
 - **P-12 A 版 F-009 手動重試**：A 版改用 API（TK-35）後，TK-15 的 CLI 是否保留，文件沒有說明。本清單建議保留，作為維運備用。
+
+## 變更紀錄
+
+- 0.2（2026-11-04）：P-05、P-06 已解決；更新 TK-05、TK-14；Bruce 確認範圍 B 並下達開始。
