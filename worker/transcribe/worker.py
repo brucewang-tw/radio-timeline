@@ -24,6 +24,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import sessionmaker
 
 from api.app.models import Recording, Transcription, TranscriptionSegment
+from api.app.queries import public_transcriptions  # noqa: F401  (re-export)
 from worker.importer.ingest import InvalidAudio, probe_duration_ms
 from worker.transcribe.engine import TranscriptionEngine
 from worker.transcribe.retry import (
@@ -188,8 +189,3 @@ class TranscriptionWorker:
             res = s.execute(update(Transcription).where(Transcription.status == "processing")
                             .values(status="pending"))
             return res.rowcount or 0
-
-
-def public_transcriptions():
-    """自動公開條件（F-007／Spec 5.2）：公開面只取 completed。"""
-    return select(Transcription).where(Transcription.status == "completed")
