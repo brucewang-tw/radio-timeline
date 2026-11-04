@@ -24,3 +24,9 @@ uv run alembic downgrade base  # 回到空資料庫
 ```
 
 ORM 模型：`api/app/models.py`；migration：`migrations/versions/`。
+
+## 頻道 seed（TK-05）
+
+```bash
+uv run python deploy/seed_channel.py   # 預建 145mhz／緊急頻道／145 MHz，可重複執行
+```
