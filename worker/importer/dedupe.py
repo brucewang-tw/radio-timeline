@@ -1,7 +1,8 @@
 """去重與時間衝突判斷（Spec 6.2 步驟 7–8，R-02）。
 
 輸入 TK-07 的 Candidate，輸出 Decision（new／skip／update_path／error）交給 TK-09。
-不碰已存在 recording 的 storage 檔案；唯一的 DB 寫入是 update_path 時更新 source_path。
+不碰已存在 recording 的 storage 檔案；唯一的 DB 寫入是 update_path 時更新
+source_path、file_size、file_mtime（讓下一輪快速比對命中，不再重算 hash）。
 """
 
 from __future__ import annotations
@@ -78,7 +79,9 @@ def decide_all(session: Session, candidates: Iterable[Candidate], *, apply: bool
             else:
                 if apply:
                     session.execute(
-                        update(Recording).where(Recording.id == rid).values(source_path=c.path)
+                        update(Recording).where(Recording.id == rid).values(
+                            source_path=c.path, file_size=c.file_size, file_mtime=c.file_mtime
+                        )
                     )
                 res.decisions.append(Decision("update_path", c, h, rid))  # T-015
             continue

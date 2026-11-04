@@ -76,6 +76,11 @@ def test_T015_same_content_new_path_updates_source_path(db_session, ch, tmp_path
     db_session.expire_all()
     r = db_session.get(Recording, rec.id)
     assert r.source_path == str(new) and r.storage_key == storage_before
+    st = os.stat(new)
+    assert r.file_size == st.st_size
+    assert r.file_mtime == datetime.fromtimestamp(st.st_mtime, tz=UTC)
+    sr, d = round_(db_session, tmp_path)  # 下一輪走快速 skip，不再算 hash
+    assert sr.skipped_known == [str(new)] and d.decisions == []
 
 
 def test_T043_R02_same_slot_different_content(db_session, ch, tmp_path):
