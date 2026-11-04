@@ -8,3 +8,4 @@
 - [SDD.md](docs/SDD.md)
 - [Spec.md](docs/Spec.md)
 - [待確認事項.md](docs/待確認事項.md)
+- [Task-Inventory.md](docs/Task-Inventory.md)
