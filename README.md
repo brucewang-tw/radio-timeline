@@ -30,3 +30,15 @@ ORM 模型：`api/app/models.py`；migration：`migrations/versions/`。
 ```bash
 uv run python deploy/seed_channel.py   # 預建 145mhz／緊急頻道／145 MHz，可重複執行
 ```
+
+## 轉錄 worker 與手動重試（TK-13～TK-15）
+
+```bash
+uv run python -m worker run              # 常駐：匯入每 5 分、轉錄每 10 秒輪詢
+uv run python -m worker transcribe-once  # 手動跑一輪轉錄（TRANSCRIBE_CONCURRENCY 預設 1）
+uv run python -m worker retry <transcription_id>          # failed → pending，retry_count 歸零
+uv run python -m worker retry <transcription_id> --force  # completed 重新轉錄（會覆寫結果）
+```
+
+retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（processing、pending、retry_wait）；4 completed 未加 `--force`。
+自動重試：第 1 次失敗 1 分鐘後、第 2 次失敗 5 分鐘後重試，第 3 次失敗即 failed；單檔逾時 max(音長×5, 120 秒)。

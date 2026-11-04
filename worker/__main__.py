@@ -1,4 +1,5 @@
-"""python -m worker {import-once|transcribe-once|run|transcribe-sample <file>}"""
+"""python -m worker {import-once|transcribe-once|run|transcribe-sample <file>|
+                    retry <transcription_id> [--force]}"""
 
 import argparse
 import json
@@ -17,8 +18,10 @@ from worker.scheduler import build_scheduler, import_tick
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m worker")
     p.add_argument("command",
-                   choices=["import-once", "transcribe-once", "run", "transcribe-sample"])
-    p.add_argument("file", nargs="?")
+                   choices=["import-once", "transcribe-once", "run", "transcribe-sample",
+                            "retry"])
+    p.add_argument("file", nargs="?", help="transcribe-sample 的檔案；retry 的 transcription id")
+    p.add_argument("--force", action="store_true", help="retry 已 completed 的項目（會覆寫結果）")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.command == "transcribe-sample":
@@ -26,6 +29,16 @@ def main(argv=None) -> int:
             p.error("transcribe-sample 需要 <file>")
         return transcribe_sample(a.file)
     cfg = WorkerSettings.from_env()
+    if a.command == "retry":
+        if not a.file:
+            p.error("retry 需要 <transcription_id>")
+        from worker.cli import retry_transcription
+
+        r = retry_transcription(sessionmaker(create_engine(cfg.database_url)), a.file, a.force)
+        print(json.dumps({"ok": r.ok, "id": a.file, "status": r.status,
+                          "retry_count": r.retry_count, "message": r.message},
+                         ensure_ascii=False))
+        return r.code
     if a.command == "import-once":
         factory = sessionmaker(create_engine(cfg.database_url))
         out = import_tick(factory, cfg, trigger="manual")

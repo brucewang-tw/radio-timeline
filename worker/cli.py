@@ -1,0 +1,41 @@
+"""Worker 命令列操作（TK-15：手動重試，依 Spec 14.1 B 版以 CLI 取代管理端 API）。"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy.orm import sessionmaker
+
+from api.app.models import Transcription
+
+RETRYABLE = {"failed", "completed"}
+
+
+@dataclass
+class RetryResult:
+    ok: bool
+    code: int  # CLI 結束碼：0 成功；2 找不到；3 狀態不允許；4 completed 未加 --force
+    message: str
+    status: str | None = None
+    retry_count: int | None = None
+
+
+def retry_transcription(factory: sessionmaker, tid: str, force: bool = False) -> RetryResult:
+    """failed／completed → pending、retry_count=0；processing 等其他狀態拒絕。"""
+    try:
+        key = uuid.UUID(tid)
+    except ValueError:
+        return RetryResult(False, 2, f"不是有效的 transcription id：{tid}")
+    with factory.begin() as s:
+        t = s.get(Transcription, key, with_for_update=True)
+        if t is None:
+            return RetryResult(False, 2, f"找不到 transcription {tid}")
+        if t.status not in RETRYABLE:
+            return RetryResult(False, 3, f"狀態為 {t.status}，不可手動重試（僅 failed／completed）",
+                               t.status, t.retry_count)
+        if t.status == "completed" and not force:
+            return RetryResult(False, 4, "已 completed；重新轉錄會覆寫結果（含人工修改），"
+                               "確認請加 --force", t.status, t.retry_count)
+        t.status, t.retry_count, t.next_retry_at, t.last_error = "pending", 0, None, None
+        return RetryResult(True, 0, "已重置為 pending", "pending", 0)
