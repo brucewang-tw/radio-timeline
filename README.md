@@ -1,11 +1,26 @@
 # radio-timeline
 
-公開無線電通聯瀏覽平台：收聽音訊，並閱讀逐字稿。
+公開無線電通聯瀏覽平台。規格見 `docs/`（PRD／SDD／Spec／Task-Inventory）。
 
-目前處於文件階段。文件已定稿（所有待確認事項均已由負責人確認）。負責人尚未選定開發範圍（完整版或最小版本，見 Spec 第 14.1 節）。尚未撰寫任何程式碼。
+## 目錄
+- `api/` FastAPI 服務
+- `worker/` 匯入與轉錄 worker
+- `web/` Next.js＋TypeScript 前台
+- `migrations/` Alembic migration（TK-03）
+- `deploy/` systemd／Nginx 設定（TK-02 之後）
 
-- [PRD.md](docs/PRD.md)
-- [SDD.md](docs/SDD.md)
-- [Spec.md](docs/Spec.md)
-- [待確認事項.md](docs/待確認事項.md)
-- [Task-Inventory.md](docs/Task-Inventory.md)
+## 開發
+```
+uv sync && uv run ruff check . && uv run python -c "import fastapi"
+cd web && npm install && npm run lint && npm run build
+```
+
+## 資料庫 migration（TK-03）
+
+```bash
+export DATABASE_URL=postgresql+psycopg://radio:***@localhost:5432/radio_timeline
+uv run alembic upgrade head    # 建立 Spec 第 4 章全部資料表，settings.audio_retention_days=14
+uv run alembic downgrade base  # 回到空資料庫
+```
+
+ORM 模型：`api/app/models.py`；migration：`migrations/versions/`。
