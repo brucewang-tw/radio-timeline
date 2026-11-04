@@ -186,5 +186,7 @@ def test_scheduler_config():
     from worker.scheduler import build_scheduler
     url = os.environ.get("TEST_DATABASE_URL") or "postgresql+psycopg://x@localhost/x"
     sched = build_scheduler(WorkerSettings(url, ["/audio"], "/tmp/s"))
-    [j] = sched.get_jobs()
+    j = sched.get_job("import")
+    t = sched.get_job("transcribe")  # TK-13：轉錄 worker 每 10 秒輪詢
+    assert t.trigger.interval.total_seconds() == 10 and t.max_instances == 1
     assert j.trigger.interval.total_seconds() == 300 and j.max_instances == 1 and j.coalesce

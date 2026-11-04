@@ -12,6 +12,8 @@ class WorkerSettings:
     import_interval_minutes: int = 5
     transcribe_engine: str = "faster_whisper"
     transcribe_model: str = "small"
+    transcribe_concurrency: int = 1
+    transcribe_poll_seconds: int = 10
 
     @classmethod
     def from_env(cls) -> "WorkerSettings":
@@ -22,4 +24,5 @@ class WorkerSettings:
             storage_root=os.environ.get("STORAGE_ROOT", "/var/lib/radio-timeline/audio"),
             transcribe_engine=os.environ.get("TRANSCRIBE_ENGINE", "faster_whisper"),
             transcribe_model=os.environ.get("TRANSCRIBE_MODEL", "small"),
+            transcribe_concurrency=int(os.environ.get("TRANSCRIBE_CONCURRENCY", "1")),
         )

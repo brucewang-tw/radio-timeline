@@ -1,4 +1,4 @@
-"""python -m worker {import-once|run|transcribe-sample <file>}"""
+"""python -m worker {import-once|transcribe-once|run|transcribe-sample <file>}"""
 
 import argparse
 import json
@@ -16,7 +16,8 @@ from worker.scheduler import build_scheduler, import_tick
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m worker")
-    p.add_argument("command", choices=["import-once", "run", "transcribe-sample"])
+    p.add_argument("command",
+                   choices=["import-once", "transcribe-once", "run", "transcribe-sample"])
     p.add_argument("file", nargs="?")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -31,6 +32,14 @@ def main(argv=None) -> int:
         print(json.dumps({"job_id": str(out.job_id) if out.job_id else None,
                           "status": out.status}))
         return 0 if out.status in ("succeeded", "partial", "skipped") else 1
+    if a.command == "transcribe-once":
+        from worker.scheduler import build_transcription_worker
+
+        factory = sessionmaker(create_engine(cfg.database_url))
+        out = build_transcription_worker(factory, cfg).tick()
+        print(json.dumps([{"id": str(o.transcription_id), "status": o.status, "error": o.error}
+                          for o in out], ensure_ascii=False))
+        return 0
     build_scheduler(cfg).start()
     return 0
 
