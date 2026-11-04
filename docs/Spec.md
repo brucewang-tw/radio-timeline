@@ -1,8 +1,8 @@
 # Spec｜radio-timeline 執行規格文件
 
-- 文件版本：0.3
+- 文件版本：0.4（定稿）
 - 日期：2026-11-04
-- 狀態：執行規格草案；標「建議」項目待 Bruce 確認（見《待確認事項.md》）
+- 狀態：定稿（待 Bruce 下達開發指示）
 - 對應：PRD 0.4、SDD 0.3
 
 ## 1. 目的
@@ -27,7 +27,7 @@
 | F-012 | 管理 | 編輯轉錄文字（無歷程） | P0 |
 | F-013 | 管理 | audit log 查詢 | P0 |
 | F-014 | 生命週期 | 到期清除音訊、保留文字 | P0 |
-| F-015 | 前台 | 輪詢更新（建議 10 分） | P0 |
+| F-015 | 前台 | 輪詢更新（10 分鐘，Q-06） | P0 |
 | F-016 | 安全 | 管理端僅內網＋驗證 | P0 |
 | F-017 | 維運 | health、日誌、磁碟告警 | P0 |
 | F-018 | 部署 | 打包、安裝、升級、備份、還原（後續階段，Q-03／Q-09） | P2 |
@@ -36,7 +36,7 @@
 ## 3. 共用約定
 
 - 時間：DB 與 API 一律 UTC，ISO 8601（`2026-11-04T09:00:00Z`）；前端顯示 Asia/Taipei。
-- ID：UUID v4 字串（建議）。
+- ID：UUID v4 字串。
 - 統一錯誤格式：
 
 ```json
@@ -69,7 +69,7 @@
 | is_active | boolean NOT NULL DEFAULT true | 停用則前台不顯示、匯入跳過 |
 | created_at / updated_at | timestamptz NOT NULL | |
 
-刪除：有 recordings 時禁止硬刪除（409），建議改停用。
+刪除：有 recordings 時禁止硬刪除（409），應改停用。
 
 ### 4.2 recordings
 
@@ -165,7 +165,7 @@
 | source_ip | inet NULL | |
 
 action 列舉：`channel.create`、`channel.update`、`channel.delete`、`settings.retention.update`、`transcription.edit`、`transcription.retry`、`import.manual_trigger`、`recording.audio_purged`（system，每次排程彙總一筆）。
-索引：`(occurred_at DESC)`、`(action, occurred_at DESC)`。保留：長期（建議）。
+索引：`(occurred_at DESC)`、`(action, occurred_at DESC)`。保留：長期。
 
 ## 5. 狀態機
 
@@ -195,7 +195,7 @@ failed / completed → pending（管理者手動重試；retry_count 歸零）
 
 ## 6. 匯入規格
 
-### 6.1 命名格式（**建議，待確認 Q-05**）
+### 6.1 命名格式（Q-05 已確認）
 
 - 路徑：`{IMPORT_ROOT}/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3`（預設 `IMPORT_ROOTS=/audio`）。
 - 檔名正則（不分大小寫）：`^([A-Za-z0-9]{1,32})_(\d{8})_(\d{6})\.mp3$`。
@@ -208,12 +208,12 @@ failed / completed → pending（管理者手動重試；retry_count 歸零）
 2. 跳過 mtime 距今 < 60 秒的檔（保險，防錄音端未改名即寫入）。
 3. 快速比對 `(source_path, file_size, file_mtime)` 已存在 → skip。
 4. 檔名不符正則 → `BAD_FILENAME`；日期／時間不合法（如 20261332、256000）→ `INVALID_TIMESTAMP`；不匯入。
-5. 目錄 `YYYY/MM/DD` 與檔名日期不符 → 以檔名為準照常匯入，errors 記 `DIR_DATE_MISMATCH`（警告）。
+5. 目錄 `YYYY/MM/DD` 與檔名日期不符 → 以檔名為準照常匯入，errors 記 `DIR_DATE_MISMATCH`（警告；R-01 已確認）。
 6. `channel_key` 轉小寫查 channels：不存在 → `UNKNOWN_CHANNEL`；停用 → `CHANNEL_INACTIVE`；不匯入、原檔不動。管理者新增／啟用頻道後，下一輪掃描自動匯入。
 7. 計算 SHA-256；`content_hash` 已存在 → skip（路徑不同則更新 source_path）。
-8. 同頻道同 `started_at` 已有不同內容 → `DUPLICATE_TIMESTAMP`，不匯入，待管理者處理。
+8. 同頻道同 `started_at` 已有不同內容 → `DUPLICATE_TIMESTAMP`，不匯入，待管理者處理（R-02 已確認）。
 9. ffprobe 取 duration；失敗或為 0 → `INVALID_AUDIO`。
-10. 複製至 `{STORAGE_ROOT}/{channel_id}/{YYYY}/{MM}/{DD}/{recording_id}.mp3`（日期以 Asia/Taipei）。原檔保留（待確認 Q-15）。
+10. 複製至 `{STORAGE_ROOT}/{channel_id}/{YYYY}/{MM}/{DD}/{recording_id}.mp3`（日期以 Asia/Taipei）。原檔保留（Q-15 已確認）。
 11. 寫 recording（imported）＋ transcription（pending）。
 
 - 失敗檔不寫 recording，每輪重新嘗試；同一路徑同一 reason 在 errors 中每輪僅記一筆。
@@ -240,7 +240,7 @@ failed / completed → pending（管理者手動重試；retry_count 歸零）
 
 **GET /api/recordings?from=&to=&channel_ids=a,b**
 
-- from/to 預設 now-6h／now；跨度上限 7 天（建議）→ 超過 400。
+- from/to 預設 now-6h／now；跨度上限 7 天→ 超過 400。
 - 日期篩選由前端轉為 from/to。
 
 ```json
@@ -315,23 +315,23 @@ processing 中 → 409。
 ## 8. 轉錄規格
 
 - 引擎：faster-whisper 本機 CPU（Q-02 已確認），`small` 起步、可升 `medium`，int8，`language=zh`；以介面抽象，雲端 API 為備案（`TRANSCRIBE_ENGINE=faster_whisper|cloud`）。
-- 輸出轉繁體（OpenCC s2twp，建議）。
+- 輸出轉繁體（OpenCC s2twp）。
 - 切句：以引擎 segment 為基礎；遇句末標點（。！？）切；停頓 > 400ms 切；單句 > 12 秒強制切。
 - 時間戳：整數毫秒、相對錄音起點；`0 ≤ start_ms < end_ms ≤ duration_ms`；相鄰句不重疊（重疊時以前句 end 截斷）。
 - 空白結果（無語音）：status=completed、full_text=""、segments=[]；前台顯示「無可辨識語音」。
-- Worker 並行數：1（5500U 建議），可設定。
+- Worker 並行數：1（5500U），可設定。
 - 單檔逾時：音長 × 5 或至少 120 秒，逾時視為失敗。
 
 ## 9. 排程規格
 
-| 工作 | 頻率（建議） | 說明 |
+| 工作 | 頻率（定案） | 說明 |
 |---|---|---|
 | 匯入掃描 | 每 5 分鐘 | 已有 running 則跳過 |
 | 轉錄 worker | 常駐，每 10 秒輪詢佇列 | 含 retry_wait 到期 |
 | 音訊清除 | 每日 03:00（Asia/Taipei） | `started_at < now - retention_days` 且 audio_present |
 | 磁碟檢查 | 每 10 分鐘 | ≥ 85% 寫 warn log |
 
-自動重試間隔：1、5、15 分鐘。
+自動重試間隔：1、5、15 分鐘（Q-14 已確認）。磁碟門檻 85%（Q-16）、清除 03:00（Q-08）、掃描 5 分鐘（Q-15）已確認。
 
 ## 10. 保留天數
 
@@ -340,7 +340,7 @@ processing 中 → 409。
 
 ## 11. 部署
 
-### 11.1 首版：Proxmox VM＋systemd（Q-03 已確認不打包；systemd 為建議）
+### 11.1 首版：Proxmox VM＋systemd（Q-03 已確認首版不打包）
 
 - 服務：系統 `nginx`、`postgresql`；systemd `radio-api`、`radio-worker`、`radio-web`。
 - 設定檔 `/etc/radio-timeline/env`：`IMPORT_ROOTS=/audio`、`STORAGE_ROOT`、`ADMIN_ALLOW_CIDRS`、`TZ_DISPLAY=Asia/Taipei`、`TRANSCRIBE_ENGINE`、`TRANSCRIBE_MODEL=small`、`DATABASE_URL`。
@@ -356,7 +356,7 @@ processing 中 → 409。
 - 交付物：`docker-compose.yml`、`.env.example`、`scripts/install.sh`、`upgrade.sh`、`backup.sh`、`restore.sh`、`README`。
 - install：檢查 Docker、建立目錄、產生 .env、啟動、執行 migration、健康檢查通過。
 - upgrade（手動）：先 backup → 拉新版本 → migration → 重啟 → health。
-- backup：`pg_dump` + `.env` + 音訊目錄 rsync 到 `BACKUP_ROOT/{timestamp}`；保留 14 份（建議）。
+- backup：`pg_dump` + `.env` + 音訊目錄 rsync 到 `BACKUP_ROOT/{timestamp}`；保留 14 份（後續階段再定）。
 - restore：指定 timestamp → 停服務 → 還原 DB 與檔案 → 啟動 → health。
 - 驗收：在乾淨 Proxmox VM 上從交付物 30 分鐘內完成部署。
 
@@ -382,13 +382,13 @@ processing 中 → 409。
 ### 12.4 逐字稿與播放
 
 - 句子為可點元素，hover 高亮；播放中句子高亮。
-- 點句 → seek start_ms、播至 end_ms 停止（建議，Q-13）。
+- 點句 → seek start_ms、播至 end_ms 停止（Q-13 已確認）。
 - 410 時顯示「音訊已過期」，文字照常。
 - 無下載按鈕；`<audio controlsList="nodownload">`。
 
 ### 12.5 更新
 
-- 輪詢 `GET /api/recordings` 每 10 分鐘（建議）；保留篩選／縮放／選取狀態；失敗時下次再試並顯示「更新失敗」。
+- 輪詢 `GET /api/recordings` 每 10 分鐘（Q-06 已確認）；保留篩選／縮放／選取狀態；失敗時下次再試並顯示「更新失敗」。
 
 ### 12.6 手機基本支援
 
@@ -448,7 +448,7 @@ processing 中 → 409。
 | T-044 | 新設定預設保留天數 | 14 |
 | T-045 | VM 重開機 | systemd 服務自動啟動，health 200 |
 
-## 14. 開發任務與里程碑（定稿後才開始）
+## 14. 開發任務與里程碑（Bruce 下達開發指示後才開始）
 
 | 里程碑 | 任務 | 驗收 |
 |---|---|---|
@@ -461,8 +461,28 @@ processing 中 → 409。
 | M6 生命週期與維運 | 清除排程、磁碟告警、journald 日誌、README 手動部署／更新步驟 | T-028、T-032；T-001–T-032、T-035–T-045 全通過 |
 | M7（後期可選） | 打包（Compose）、backup/restore/upgrade 腳本、NAS 備份、乾淨 VM 重複部署演練 | T-033、T-034；新 VM 30 分鐘內完成 |
 
+### 14.1 建議開發策略（Bruce 尚未決定，尚未下達開發指示）
+
+兩種範圍供 Bruce 選擇；選定並下達開發指示前不開始寫程式。
+
+**（A）完整版**：M0–M6 全部，涵蓋 F-001–F-017、F-019；驗收 T-001–T-032、T-035–T-045。M7（打包／NAS 備份）仍屬後續階段。相對工作量：**大**（以 B 為 1，約 2.5–3 倍）。
+
+**（B）最小版本**：匯入＋轉錄＋單頻道時間軸＋句子點擊播放。
+
+| 項目 | 內容 |
+|---|---|
+| 功能 ID | F-007、F-008、F-009（僅自動重試）、F-005、F-006、F-002（簡化為單頻道泳道）、F-001（預設最近 6 小時） |
+| 頻道 | 以設定檔或 seed migration 預建 1 個頻道，不做頻道 CRUD 後台 |
+| 里程碑子集 | M0（全）、M1（全）、M2（全，手動重試改 CLI／DB 操作）、M3（`GET /api/recordings`、逐字稿、音訊 Range 串流）、M4 子集（單泳道、逐字稿卡片、點句播放；不含縮放／混合合併區塊、多頻道篩選、輪詢、手機） |
+| 測試子集 | T-001、T-002、T-008、T-010、T-012、T-013–T-020、T-036–T-040、T-042、T-043、T-045 |
+| 不含（延至後續） | F-003、F-004、F-010–F-017、F-019（管理後台、保留清除、audit、管理驗證、監控、手機）；因無 admin，管理端點不開放 |
+| 相對工作量 | **中**（基準 1） |
+
+差異重點：B 先驗證「匯入→轉錄→播放」主流程與 faster-whisper 在 VM 上的品質／速度；A 一次交付多頻道、管理後台、保留清除與監控。B 完成後可依序補 M4 其餘、M5、M6 升級為 A，資料表與 API 不需重做（M1 已建全表）。
+
 ## 變更紀錄
 
+- 0.4：Q-05/06/08/10/11/13/14/15/16、R-01/R-02 定案；移除「建議」標示；新增 14.1 建議開發策略（A 完整版／B 最小版本，待 Bruce 決定）；狀態改定稿。
 - 0.3：轉錄／驗證／保留 14 天定案；匯入改 `/audio/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3`（建議待確認 Q-05），補解析與錯誤規則；部署改 VM＋systemd，打包與 NAS 備份移至 11.2 後續階段；F-018 降為 P2；新增 T-036–T-045；M7 改為後期可選。
 - 0.2：補完資料表、狀態機、完整 API、匯入／轉錄／排程規格、部署打包、前端細節、測試 T-001–T-035、里程碑。
 - 0.1：初始草案。
