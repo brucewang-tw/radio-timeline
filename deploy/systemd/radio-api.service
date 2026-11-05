@@ -1,0 +1,18 @@
+[Unit]
+Description=radio-timeline API (FastAPI/uvicorn)
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=radio
+Group=radio
+WorkingDirectory=/opt/radio-timeline
+EnvironmentFile=/etc/radio-timeline/env
+ExecStart=/opt/radio-timeline/.venv/bin/uvicorn api.app.main:app --host 127.0.0.1 --port 8000 --proxy-headers
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
