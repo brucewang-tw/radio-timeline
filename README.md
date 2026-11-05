@@ -42,3 +42,31 @@ uv run python -m worker retry <transcription_id> --force  # completed 重新轉�
 
 retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（processing、pending、retry_wait）；4 completed 未加 `--force`。
 自動重試：第 1 次失敗 1 分鐘後、第 2 次失敗 5 分鐘後重試，第 3 次失敗即 failed；單檔逾時 max(音長×5, 120 秒)。
+
+## 部署與更新（TK-25）
+
+安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、STORAGE_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_CONCURRENCY=1、HF_HOME），改完 `sudo systemctl restart radio-api radio-worker`。
+
+### 手動更新
+
+```bash
+cd /opt/radio-timeline
+sudo git pull                          # 或以 git archive 覆蓋程式碼
+sudo bash deploy/install.sh            # 會做 uv sync、alembic upgrade head、seed、npm ci/build、重啟三服務
+# 只想手動跑其中幾步：
+sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; .venv/bin/alembic upgrade head'
+sudo systemctl restart radio-api radio-worker radio-web
+curl -s localhost/api/health            # 應回 200
+```
+
+### 營運指令（VM 上）
+
+```bash
+# 環境檔是 600 root，所以由 root 讀取後以 radio 身分執行：
+sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; cd /opt/radio-timeline; runuser -u radio -- env DATABASE_URL="$DATABASE_URL" IMPORT_ROOTS="$IMPORT_ROOTS" STORAGE_ROOT="$STORAGE_ROOT" HF_HOME="$HF_HOME" .venv/bin/python -m worker import-once'
+# retry 同理：python -m worker retry <transcription_id> [--force]
+journalctl -u radio-worker -f
+```
+
+### 磁碟估算
+14 天保留約 70GB，正式環境建議預留 150GB 以上。目前測試 VM 只有 47GB／3.8GB RAM，僅供功能測試。
