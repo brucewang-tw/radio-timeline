@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { Channel, Recording } from "../lib/api";
+import { groupBlocks } from "../lib/grouping";
 import { formatTaipeiClock, parseUtc } from "../lib/time";
 
 export type TimelineProps = {
@@ -82,9 +83,33 @@ export default function Timeline({
       const left = clamp(x0, LABEL_W, LABEL_W + plotW);
       const right = clamp(Math.max(x1, x0 + 2), LABEL_W, LABEL_W + plotW);
       const width = Math.max(right - left, 3);
-      return [{ r, left, width, y: PAD_Y + lane * (LANE_H + LANE_GAP) }];
+      return [{ r, lane, left, width, y: PAD_Y + lane * (LANE_H + LANE_GAP) }];
     });
   }, [recordings, laneIndex, fromMs, span, plotW]);
+
+  // TK-27：同泳道相鄰間隔 < GROUP_GAP_PX 合併為群組；單筆仍照原樣畫
+  const { singles, groups } = useMemo(() => {
+    const byLane = new Map<number, typeof blocks>();
+    for (const b of blocks) {
+      const arr = byLane.get(b.lane) ?? [];
+      arr.push(b);
+      byLane.set(b.lane, arr);
+    }
+    const singles: typeof blocks = [];
+    const groups: { key: string; y: number; left: number; width: number; members: typeof blocks }[] = [];
+    for (const [, arr] of byLane) {
+      for (const g of groupBlocks(arr.map((b) => ({ item: b, left: b.left, width: b.width })))) {
+        if (g.items.length === 1) singles.push(g.items[0].item);
+        else {
+          const members = g.items.map((x) => x.item);
+          groups.push({ key: members[0].r.id, y: members[0].y, left: g.left, width: g.right - g.left, members });
+        }
+      }
+    }
+    return { singles, groups };
+  }, [blocks]);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const opened = groups.find((g) => g.key === openGroup) ?? null;
 
   return (
     <div className="timeline" data-testid="timeline">
@@ -132,10 +157,11 @@ export default function Timeline({
             </text>
           </g>
         ))}
-        {blocks.map(({ r, left, width, y }) => {
+        {singles.map(({ r, left, width, y }) => {
           const done = r.has_transcription;
           const selected = r.id === selectedId;
-          const statusLabel = done ? "已轉錄" : "轉錄中";
+          const expired = !r.audio_present;
+          const statusLabel = (done ? "已轉錄" : "轉錄中") + (expired ? "（音訊已過期）" : "");
           return (
             <g key={r.id}>
               <title>
@@ -148,11 +174,12 @@ export default function Timeline({
                 width={width}
                 height={LANE_H - 12}
                 rx={3}
-                className={`block ${done ? "done" : "pending"}${selected ? " selected" : ""}`}
+                className={`block ${done ? "done" : "pending"}${expired ? " expired" : ""}${selected ? " selected" : ""}`}
                 role="button"
                 tabIndex={0}
                 data-testid={`recording-${r.id}`}
                 data-status={done ? "done" : "pending"}
+                data-expired={expired ? "true" : undefined}
                 aria-label={`${statusLabel}，時長 ${Math.round(r.duration_ms / 1000)} 秒`}
                 aria-pressed={selected}
                 onClick={() => onSelect(r)}
@@ -170,13 +197,84 @@ export default function Timeline({
                   className="block-label"
                   style={{ pointerEvents: "none" }}
                 >
-                  {statusLabel}
+                  {done ? "已轉錄" : "轉錄中"}
                 </text>
               )}
             </g>
           );
         })}
+        {groups.map((g) => {
+          const open = g.key === openGroup;
+          const label = `群組 ${g.members.length} 筆`;
+          const toggle = () => setOpenGroup(open ? null : g.key);
+          return (
+            <g key={`g-${g.key}`}>
+              <title>{label}（點擊列出清單）</title>
+              <rect
+                x={g.left}
+                y={g.y + 4}
+                width={Math.max(g.width, 14)}
+                height={LANE_H - 8}
+                rx={4}
+                className={`block group${open ? " selected" : ""}`}
+                role="button"
+                tabIndex={0}
+                data-testid={`group-${g.key}`}
+                data-count={g.members.length}
+                aria-label={label}
+                aria-expanded={open}
+                onClick={toggle}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    toggle();
+                  }
+                }}
+              />
+              <text
+                x={g.left + Math.max(g.width, 14) / 2}
+                y={g.y + LANE_H / 2 + 4}
+                textAnchor="middle"
+                className="group-count"
+                style={{ pointerEvents: "none" }}
+              >
+                {g.members.length}
+              </text>
+            </g>
+          );
+        })}
       </svg>
+      {opened && (
+        <div className="group-list" data-testid="group-list">
+          <div className="group-list-head">
+            <strong>群組 {opened.members.length} 筆</strong>
+            <button type="button" onClick={() => setOpenGroup(null)}>
+              關閉
+            </button>
+          </div>
+          <ul>
+            {[...opened.members]
+              .sort((a, b) => a.r.started_at.localeCompare(b.r.started_at))
+              .map(({ r }) => (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    data-testid={`group-item-${r.id}`}
+                    aria-pressed={r.id === selectedId}
+                    className={r.id === selectedId ? "selected" : undefined}
+                    onClick={() => onSelect(r)}
+                  >
+                    {formatTaipeiClock(parseUtc(r.started_at))}｜
+                    {Math.round(r.duration_ms / 1000)} 秒｜
+                    {r.has_transcription ? "已轉錄" : "轉錄中"}
+                    {!r.audio_present ? "｜音訊已過期" : ""}
+                    {r.preview ? `｜${r.preview}` : ""}
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
       <ul className="legend" aria-hidden="true">
         <li>
           <span className="swatch done" />
@@ -185,6 +283,14 @@ export default function Timeline({
         <li>
           <span className="swatch pending" />
           轉錄中
+        </li>
+        <li>
+          <span className="swatch group" />
+          群組（數字為筆數）
+        </li>
+        <li>
+          <span className="swatch expired" />
+          音訊已過期
         </li>
       </ul>
       <p className="selection" data-testid="selection">
