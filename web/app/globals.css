@@ -247,3 +247,21 @@ body {
   flex: 1 1 auto;
   white-space: pre-wrap;
 }
+
+.player {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.player audio {
+  width: 100%;
+  max-width: 480px;
+  display: block;
+}
+
+.player .meta {
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Player, { type PlayerHandle } from "../components/Player";
 import Timeline from "../components/Timeline";
 import TranscriptCard from "../components/TranscriptCard";
 import {
@@ -8,6 +9,7 @@ import {
   fetchRecordings,
   type Channel,
   type Recording,
+  type Segment,
 } from "../lib/api";
 import { defaultRecordingsWindow, formatTaipei } from "../lib/time";
 
@@ -18,8 +20,10 @@ export default function Home() {
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [range, setRange] = useState<WindowRange | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const playerRef = useRef<PlayerHandle>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,7 +60,22 @@ export default function Home() {
 
   const onSelect = useCallback((r: Recording) => {
     setSelectedId(r.id);
+    setActiveSegmentId(null);
+    playerRef.current?.stop();
   }, []);
+
+  const onSegmentClick = useCallback(
+    (segment: Segment) => {
+      if (!selectedId) return;
+      playerRef.current?.playSegment({
+        recordingId: selectedId,
+        startMs: segment.start_ms,
+        endMs: segment.end_ms,
+        segmentId: segment.id,
+      });
+    },
+    [selectedId],
+  );
 
   const channel = channels?.[0] ?? null;
   const selected = useMemo(
@@ -104,7 +123,18 @@ export default function Home() {
         )}
       </section>
       <section className="transcript-slot" aria-label="逐字稿">
-        <TranscriptCard recording={selected} />
+        <TranscriptCard
+          recording={selected}
+          activeSegmentId={activeSegmentId}
+          onSegmentClick={onSegmentClick}
+        />
+        {selected?.has_transcription && selected.audio_present && (
+          <Player
+            ref={playerRef}
+            activeSegmentId={activeSegmentId}
+            onActiveChange={setActiveSegmentId}
+          />
+        )}
       </section>
     </main>
   );
