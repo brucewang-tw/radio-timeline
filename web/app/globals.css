@@ -160,3 +160,90 @@ body {
   font-size: 0.9rem;
   color: var(--muted);
 }
+
+.transcript-slot {
+  margin-top: 1rem;
+}
+
+.transcript-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem 1.1rem 1.15rem;
+}
+
+.transcript-card h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.transcript-header {
+  margin-bottom: 0.75rem;
+}
+
+.transcript-card .meta {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.transcript-card .error {
+  color: var(--error);
+  margin: 0.5rem 0 0;
+}
+
+.transcript-card .empty {
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.segments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.segment {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  padding: 0.45rem 0.55rem;
+  cursor: pointer;
+  color: var(--fg);
+  font: inherit;
+  line-height: 1.45;
+}
+
+.segment:hover,
+.segment:focus-visible {
+  background: #eef5ff;
+  border-color: #c8ddf8;
+  outline: none;
+}
+
+.segment.active {
+  background: #ddf4ff;
+  border-color: var(--selected);
+}
+
+.seg-time {
+  flex: 0 0 3.2rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.seg-text {
+  flex: 1 1 auto;
+  white-space: pre-wrap;
+}

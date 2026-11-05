@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Timeline from "../components/Timeline";
+import TranscriptCard from "../components/TranscriptCard";
 import {
   fetchChannels,
   fetchRecordings,
@@ -37,7 +38,6 @@ export default function Home() {
           channelIds: channel ? [channel.id] : undefined,
         });
         if (cancelled) return;
-        // 以 API 回傳的實際 from/to 為準（與預設一致時即最近 6 小時）
         setRange({ from: rec.from, to: rec.to });
         setRecordings(rec.items);
       } catch (e: unknown) {
@@ -59,6 +59,10 @@ export default function Home() {
   }, []);
 
   const channel = channels?.[0] ?? null;
+  const selected = useMemo(
+    () => recordings.find((r) => r.id === selectedId) ?? null,
+    [recordings, selectedId],
+  );
   const windowLabel = range
     ? `最近 6 小時（${formatTaipei(range.from)} ～ ${formatTaipei(range.to)}，台北時間）`
     : "最近 6 小時";
@@ -98,6 +102,9 @@ export default function Home() {
           !loading &&
           !error && <p className="placeholder">尚無頻道資料</p>
         )}
+      </section>
+      <section className="transcript-slot" aria-label="逐字稿">
+        <TranscriptCard recording={selected} />
       </section>
     </main>
   );
