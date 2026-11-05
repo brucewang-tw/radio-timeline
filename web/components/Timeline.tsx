@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Recording } from "../lib/api";
+import type { Channel, Recording } from "../lib/api";
 import { formatTaipeiClock, parseUtc } from "../lib/time";
 
 export type TimelineProps = {
@@ -9,32 +9,33 @@ export type TimelineProps = {
   from: string;
   /** 視窗終點（UTC ISO） */
   to: string;
-  /** 泳道標籤（單頻道名稱） */
-  channelLabel: string;
+  /** 啟用中的頻道（API 已只回 is_active）；依 sort_order 排成固定泳道 */
+  channels: Channel[];
   recordings: Recording[];
   selectedId: string | null;
   onSelect: (recording: Recording) => void;
 };
 
 const WIDTH = 960;
-const HEIGHT = 96;
 const LABEL_W = 120;
 const PAD_Y = 18;
 const LANE_H = 44;
-const AXIS_Y = HEIGHT - 18;
+const LANE_GAP = 6;
+const AXIS_H = 34;
 
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
 
 /**
- * 單頻道水平時間軸（SVG）。
+ * 多頻道固定泳道水平時間軸（SVG，F-002／T-003）。
+ * 每個啟用頻道一條泳道，依 sort_order（同值以 channel_key）由上而下排列。
  * 區塊寬度 = 時長；has_transcription →「已轉錄」，否則「轉錄中」（T-008）。
  */
 export default function Timeline({
   from,
   to,
-  channelLabel,
+  channels,
   recordings,
   selectedId,
   onSelect,
@@ -43,6 +44,24 @@ export default function Timeline({
   const toMs = parseUtc(to).getTime();
   const span = Math.max(toMs - fromMs, 1);
   const plotW = WIDTH - LABEL_W - 16;
+
+  const lanes = useMemo(
+    () =>
+      [...channels].sort(
+        (a, b) =>
+          a.sort_order - b.sort_order ||
+          a.channel_key.localeCompare(b.channel_key),
+      ),
+    [channels],
+  );
+  const laneIndex = useMemo(
+    () => new Map(lanes.map((c, i) => [c.id, i])),
+    [lanes],
+  );
+  const laneY = (i: number) => PAD_Y + i * (LANE_H + LANE_GAP);
+  const lanesBottom = laneY(lanes.length) - LANE_GAP;
+  const HEIGHT = lanesBottom + AXIS_H;
+  const AXIS_Y = HEIGHT - 12;
 
   const ticks = useMemo(() => {
     const count = 7;
@@ -53,7 +72,9 @@ export default function Timeline({
   }, [fromMs, span, plotW]);
 
   const blocks = useMemo(() => {
-    return recordings.map((r) => {
+    return recordings.flatMap((r) => {
+      const lane = laneIndex.get(r.channel_id);
+      if (lane === undefined) return [];
       const start = parseUtc(r.started_at).getTime();
       const end = parseUtc(r.ended_at).getTime();
       const x0 = LABEL_W + ((start - fromMs) / span) * plotW;
@@ -61,9 +82,9 @@ export default function Timeline({
       const left = clamp(x0, LABEL_W, LABEL_W + plotW);
       const right = clamp(Math.max(x1, x0 + 2), LABEL_W, LABEL_W + plotW);
       const width = Math.max(right - left, 3);
-      return { r, left, width };
+      return [{ r, left, width, y: PAD_Y + lane * (LANE_H + LANE_GAP) }];
     });
-  }, [recordings, fromMs, span, plotW]);
+  }, [recordings, laneIndex, fromMs, span, plotW]);
 
   return (
     <div className="timeline" data-testid="timeline">
@@ -71,31 +92,39 @@ export default function Timeline({
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         width="100%"
         role="img"
-        aria-label={`${channelLabel} 時間軸，最近 6 小時`}
+        aria-label={`${lanes.length} 個頻道時間軸，最近 6 小時`}
       >
         <rect x={0} y={0} width={WIDTH} height={HEIGHT} fill="#fff" />
-        <text
-          x={8}
-          y={PAD_Y + LANE_H / 2 + 4}
-          className="lane-label"
-          data-testid="lane-label"
-        >
-          {channelLabel}
-        </text>
-        <rect
-          x={LABEL_W}
-          y={PAD_Y}
-          width={plotW}
-          height={LANE_H}
-          className="lane-bg"
-        />
+        {lanes.map((c, i) => (
+          <g key={c.id} data-testid="lane" data-channel-key={c.channel_key}>
+            <text
+              x={8}
+              y={laneY(i) + LANE_H / 2 + 4}
+              className="lane-label"
+              data-testid="lane-label"
+            >
+              <title>
+                {c.name}
+                {c.frequency_mhz != null ? `（${c.frequency_mhz} MHz）` : ""}
+              </title>
+              {c.name}
+            </text>
+            <rect
+              x={LABEL_W}
+              y={laneY(i)}
+              width={plotW}
+              height={LANE_H}
+              className="lane-bg"
+            />
+          </g>
+        ))}
         {ticks.map((tick) => (
           <g key={tick.t}>
             <line
               x1={tick.x}
               y1={PAD_Y}
               x2={tick.x}
-              y2={PAD_Y + LANE_H}
+              y2={lanesBottom}
               className="grid"
             />
             <text x={tick.x} y={AXIS_Y} textAnchor="middle" className="tick">
@@ -103,7 +132,7 @@ export default function Timeline({
             </text>
           </g>
         ))}
-        {blocks.map(({ r, left, width }) => {
+        {blocks.map(({ r, left, width, y }) => {
           const done = r.has_transcription;
           const selected = r.id === selectedId;
           const statusLabel = done ? "已轉錄" : "轉錄中";
@@ -115,7 +144,7 @@ export default function Timeline({
               </title>
               <rect
                 x={left}
-                y={PAD_Y + 6}
+                y={y + 6}
                 width={width}
                 height={LANE_H - 12}
                 rx={3}
@@ -137,7 +166,7 @@ export default function Timeline({
               {width >= 36 && (
                 <text
                   x={left + 4}
-                  y={PAD_Y + LANE_H / 2 + 4}
+                  y={y + LANE_H / 2 + 4}
                   className="block-label"
                   style={{ pointerEvents: "none" }}
                 >

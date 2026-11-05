@@ -35,11 +35,10 @@ export default function Home() {
         const chans = await fetchChannels();
         if (cancelled) return;
         setChannels(chans);
-        const channel = chans[0] ?? null;
         const rec = await fetchRecordings({
           from: w.from,
           to: w.to,
-          channelIds: channel ? [channel.id] : undefined,
+          channelIds: chans.length ? chans.map((c) => c.id) : undefined,
         });
         if (cancelled) return;
         setRange({ from: rec.from, to: rec.to });
@@ -68,7 +67,6 @@ export default function Home() {
     setSegments(segs);
   }, []);
 
-  const channel = channels?.[0] ?? null;
   const selected = useMemo(
     () => recordings.find((r) => r.id === selectedId) ?? null,
     [recordings, selectedId],
@@ -84,12 +82,9 @@ export default function Home() {
         <p className="meta" data-testid="window-label">
           視窗：{windowLabel}
         </p>
-        {channel && (
+        {channels && channels.length > 0 && (
           <p className="channel" data-testid="channel-label">
-            頻道：{channel.name}
-            {channel.frequency_mhz != null
-              ? `（${channel.frequency_mhz} MHz）`
-              : ""}
+            頻道：{channels.length} 個
           </p>
         )}
         {channels && channels.length === 0 && (
@@ -99,11 +94,11 @@ export default function Home() {
         {error && <p className="error">載入失敗：{error}</p>}
       </header>
       <section className="timeline-slot" aria-label="時間軸">
-        {range && channel ? (
+        {range && channels && channels.length > 0 ? (
           <Timeline
             from={range.from}
             to={range.to}
-            channelLabel={channel.name}
+            channels={channels}
             recordings={recordings}
             selectedId={selectedId}
             onSelect={onSelect}
