@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Player, { type PlayerHandle } from "../components/Player";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Player from "../components/Player";
 import Timeline from "../components/Timeline";
 import TranscriptCard from "../components/TranscriptCard";
 import {
@@ -21,9 +21,9 @@ export default function Home() {
   const [range, setRange] = useState<WindowRange | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeSegmentId, setActiveSegmentId] = useState<string | null>(null);
+  const [segments, setSegments] = useState<Segment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const playerRef = useRef<PlayerHandle>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,21 +61,12 @@ export default function Home() {
   const onSelect = useCallback((r: Recording) => {
     setSelectedId(r.id);
     setActiveSegmentId(null);
-    playerRef.current?.stop();
+    setSegments([]);
   }, []);
 
-  const onSegmentClick = useCallback(
-    (segment: Segment) => {
-      if (!selectedId) return;
-      playerRef.current?.playSegment({
-        recordingId: selectedId,
-        startMs: segment.start_ms,
-        endMs: segment.end_ms,
-        segmentId: segment.id,
-      });
-    },
-    [selectedId],
-  );
+  const onSegmentsLoaded = useCallback((segs: Segment[]) => {
+    setSegments(segs);
+  }, []);
 
   const channel = channels?.[0] ?? null;
   const selected = useMemo(
@@ -126,11 +117,12 @@ export default function Home() {
         <TranscriptCard
           recording={selected}
           activeSegmentId={activeSegmentId}
-          onSegmentClick={onSegmentClick}
+          onSegmentsLoaded={onSegmentsLoaded}
         />
         {selected?.has_transcription && selected.audio_present && (
           <Player
-            ref={playerRef}
+            recordingId={selected.id}
+            segments={segments}
             activeSegmentId={activeSegmentId}
             onActiveChange={setActiveSegmentId}
           />

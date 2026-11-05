@@ -218,17 +218,11 @@ body {
   border-radius: 6px;
   background: transparent;
   padding: 0.45rem 0.55rem;
-  cursor: pointer;
+  cursor: default;
   color: var(--fg);
   font: inherit;
   line-height: 1.45;
-}
-
-.segment:hover,
-.segment:focus-visible {
-  background: #eef5ff;
-  border-color: #c8ddf8;
-  outline: none;
+  user-select: text;
 }
 
 .segment.active {

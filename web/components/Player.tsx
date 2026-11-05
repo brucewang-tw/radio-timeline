@@ -3,148 +3,104 @@
 import {
   useCallback,
   useEffect,
-  useImperativeHandle,
   useRef,
-  forwardRef,
 } from "react";
-import { audioUrl } from "../lib/api";
-
-export type PlayRequest = {
-  recordingId: string;
-  startMs: number;
-  endMs: number;
-  segmentId: string;
-};
-
-export type PlayerHandle = {
-  playSegment: (req: PlayRequest) => void;
-  stop: () => void;
-};
+import { audioUrl, type Segment } from "../lib/api";
 
 export type PlayerProps = {
-  /** 目前播放中的 segment id；null 表示未播。 */
+  recordingId: string;
+  segments: Segment[];
+  /** 目前高亮的 segment id；null 表示未對上任何句。 */
   activeSegmentId: string | null;
   onActiveChange: (segmentId: string | null) => void;
 };
 
 /**
- * 點句播放器（F-006／TK-22／Q-13）。
- * HTML5 Audio；controlsList=nodownload；從 start_ms 播到 end_ms 即停。
+ * 整段播放器（F-006／TK-22；2026-11-05 需求變更）。
+ * HTML5 Audio；controlsList=nodownload noplaybackrate；從開頭連續播到結束。
+ * 依 currentTime 對應 segments 高亮目前句子；不提供點句 seek。
  */
-const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
-  { activeSegmentId, onActiveChange },
-  ref,
-) {
+export default function Player({
+  recordingId,
+  segments,
+  activeSegmentId,
+  onActiveChange,
+}: PlayerProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const stopAtRef = useRef<number | null>(null);
-  const activeRef = useRef<string | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const segmentsRef = useRef(segments);
+  const onActiveChangeRef = useRef(onActiveChange);
+  const activeRef = useRef<string | null>(activeSegmentId);
 
-  const clearWatch = useCallback(() => {
-    if (rafRef.current != null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+  useEffect(() => {
+    segmentsRef.current = segments;
+  }, [segments]);
+
+  useEffect(() => {
+    onActiveChangeRef.current = onActiveChange;
+  }, [onActiveChange]);
+
+  useEffect(() => {
+    activeRef.current = activeSegmentId;
+  }, [activeSegmentId]);
+
+  const syncHighlight = useCallback(() => {
+    const a = audioRef.current;
+    if (!a) return;
+    const ms = a.currentTime * 1000;
+    const segs = segmentsRef.current;
+    let match: string | null = null;
+    for (const seg of segs) {
+      if (ms >= seg.start_ms && ms < seg.end_ms) {
+        match = seg.id;
+        break;
+      }
+    }
+    // 剛好落在句末邊界時，偏向前一句（end 含）或後一句皆可；採半開區間 [start, end)
+    // 若播到最後一句 end 之後、尚未 ended，清除高亮。
+    if (match !== activeRef.current) {
+      activeRef.current = match;
+      onActiveChangeRef.current(match);
     }
   }, []);
 
-  const stop = useCallback(() => {
-    clearWatch();
+  // 切換錄音時載入音源，不自動播放
+  useEffect(() => {
     const a = audioRef.current;
-    if (a) {
-      a.pause();
+    if (!a) return;
+    a.pause();
+    try {
+      a.currentTime = 0;
+    } catch {
+      /* ignore */
     }
-    stopAtRef.current = null;
+    a.setAttribute("data-recording-id", recordingId);
+    a.src = audioUrl(recordingId);
+    a.load();
     activeRef.current = null;
-    onActiveChange(null);
-  }, [clearWatch, onActiveChange]);
-
-  const watch = useCallback(() => {
-    const a = audioRef.current;
-    const stopAt = stopAtRef.current;
-    if (!a || stopAt == null) return;
-    if (a.currentTime * 1000 >= stopAt - 15) {
-      a.pause();
-      // snap near end for determinism
-      try {
-        a.currentTime = stopAt / 1000;
-      } catch {
-        /* ignore */
-      }
-      stopAtRef.current = null;
-      activeRef.current = null;
-      onActiveChange(null);
-      clearWatch();
-      return;
-    }
-    rafRef.current = requestAnimationFrame(watch);
-  }, [clearWatch, onActiveChange]);
-
-  const playSegment = useCallback(
-    (req: PlayRequest) => {
-      const a = audioRef.current;
-      if (!a) return;
-      clearWatch();
-      const src = audioUrl(req.recordingId);
-      const startSec = Math.max(req.startMs, 0) / 1000;
-      const endSec = Math.max(req.endMs, req.startMs) / 1000;
-      stopAtRef.current = endSec * 1000;
-      activeRef.current = req.segmentId;
-      onActiveChange(req.segmentId);
-
-      const startPlayback = () => {
-        try {
-          a.currentTime = startSec;
-        } catch {
-          /* some browsers need loadedmetadata first */
-        }
-        const p = a.play();
-        if (p && typeof p.then === "function") {
-          p.then(() => {
-            rafRef.current = requestAnimationFrame(watch);
-          }).catch(() => {
-            // Autoplay / headless may reject; leave state for diagnostics.
-            onActiveChange(activeRef.current);
-          });
-        } else {
-          rafRef.current = requestAnimationFrame(watch);
-        }
-      };
-
-      if (a.getAttribute("data-recording-id") !== req.recordingId) {
-        a.setAttribute("data-recording-id", req.recordingId);
-        a.src = src;
-        const onMeta = () => {
-          a.removeEventListener("loadedmetadata", onMeta);
-          startPlayback();
-        };
-        a.addEventListener("loadedmetadata", onMeta);
-        a.load();
-      } else {
-        startPlayback();
-      }
-    },
-    [clearWatch, onActiveChange, watch],
-  );
-
-  useImperativeHandle(ref, () => ({ playSegment, stop }), [playSegment, stop]);
+    onActiveChangeRef.current(null);
+  }, [recordingId]);
 
   useEffect(() => {
     const a = audioRef.current;
     if (!a) return;
-    const onEnded = () => stop();
+    const onTime = () => syncHighlight();
+    const onPlay = () => syncHighlight();
+    const onSeeked = () => syncHighlight();
+    const onEnded = () => {
+      activeRef.current = null;
+      onActiveChangeRef.current(null);
+    };
+    a.addEventListener("timeupdate", onTime);
+    a.addEventListener("play", onPlay);
+    a.addEventListener("seeked", onSeeked);
     a.addEventListener("ended", onEnded);
     return () => {
+      a.removeEventListener("timeupdate", onTime);
+      a.removeEventListener("play", onPlay);
+      a.removeEventListener("seeked", onSeeked);
       a.removeEventListener("ended", onEnded);
-      clearWatch();
     };
-  }, [clearWatch, stop]);
-
-  // keep prop in sync if parent clears
-  useEffect(() => {
-    if (activeSegmentId == null && activeRef.current != null) {
-      // parent cleared — already handled by stop usually
-    }
-  }, [activeSegmentId]);
+  }, [syncHighlight]);
 
   return (
     <div className="player" data-testid="player">
@@ -159,11 +115,9 @@ const Player = forwardRef<PlayerHandle, PlayerProps>(function Player(
       </audio>
       <p className="meta" data-testid="player-hint">
         {activeSegmentId
-          ? "播放中：點選的句子會高亮，播完該句即停"
-          : "點選逐字稿句子以播放對應音訊"}
+          ? "播放中：目前句子會高亮，音訊會一次播到完"
+          : "使用上方播放器整段播放；逐字稿句子不可點擊播放"}
       </p>
     </div>
   );
-});
-
-export default Player;
+}

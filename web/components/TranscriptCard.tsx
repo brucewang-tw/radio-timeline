@@ -11,10 +11,10 @@ import { formatTaipei } from "../lib/time";
 
 export type TranscriptCardProps = {
   recording: Recording | null;
-  /** 播放中的句子（TK-22）；僅高亮，不影響點擊。 */
+  /** 播放中的句子（TK-22）；僅高亮，不可點擊播放。 */
   activeSegmentId?: string | null;
-  /** 點句子時回傳該句（TK-21 產物；TK-22 接播放）。 */
-  onSegmentClick?: (segment: Segment) => void;
+  /** 逐字稿載入完成時回傳 segments（供播放器高亮對應）。 */
+  onSegmentsLoaded?: (segments: Segment[]) => void;
 };
 
 type LoadState =
@@ -26,24 +26,26 @@ type LoadState =
   | { kind: "error"; message: string };
 
 /**
- * 逐字稿卡片（F-005／TK-21）。
+ * 逐字稿卡片（F-005／TK-21；2026-11-05：句子不可點擊播放）。
  * 僅在錄音已轉錄（has_transcription）時載入並顯示句子；未完成不顯示逐字稿。
- * 空白結果顯示「無可辨識語音」。句子可點、hover 高亮。
+ * 空白結果顯示「無可辨識語音」。播放中句子高亮由 activeSegmentId 驅動。
  */
 export default function TranscriptCard({
   recording,
   activeSegmentId = null,
-  onSegmentClick,
+  onSegmentsLoaded,
 }: TranscriptCardProps) {
   const [state, setState] = useState<LoadState>({ kind: "idle" });
 
   useEffect(() => {
     if (!recording) {
       setState({ kind: "idle" });
+      onSegmentsLoaded?.([]);
       return;
     }
     if (!recording.has_transcription) {
       setState({ kind: "unavailable" });
+      onSegmentsLoaded?.([]);
       return;
     }
     let cancelled = false;
@@ -55,21 +57,25 @@ export default function TranscriptCard({
           (data.segments?.length ?? 0) === 0 &&
           !(data.full_text && data.full_text.trim());
         setState(empty ? { kind: "empty", data } : { kind: "ready", data });
+        const segs = [...(data.segments ?? [])].sort(
+          (a, b) => a.sequence - b.sequence,
+        );
+        onSegmentsLoaded?.(segs);
       })
       .catch((e: unknown) => {
         if (cancelled) return;
-        // 未完成／不存在 → 404；視為無逐字稿（T-008）
         const msg = e instanceof Error ? e.message : "載入失敗";
         if (/\b404\b/.test(msg)) {
           setState({ kind: "unavailable" });
         } else {
           setState({ kind: "error", message: msg });
         }
+        onSegmentsLoaded?.([]);
       });
     return () => {
       cancelled = true;
     };
-  }, [recording]);
+  }, [recording, onSegmentsLoaded]);
 
   if (!recording) {
     return (
@@ -163,20 +169,18 @@ export default function TranscriptCard({
           const active = seg.id === activeSegmentId;
           return (
             <li key={seg.id}>
-              <button
-                type="button"
+              <div
                 className={`segment${active ? " active" : ""}`}
                 data-testid={`segment-${seg.sequence}`}
                 data-segment-id={seg.id}
                 data-start-ms={seg.start_ms}
                 data-end-ms={seg.end_ms}
-                onClick={() => onSegmentClick?.(seg)}
               >
                 <span className="seg-time" aria-hidden="true">
                   {(seg.start_ms / 1000).toFixed(1)}s
                 </span>
                 <span className="seg-text">{seg.text}</span>
-              </button>
+              </div>
             </li>
           );
         })}
