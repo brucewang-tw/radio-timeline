@@ -1,0 +1,18 @@
+[Unit]
+Description=radio-timeline worker (import / transcribe / scheduler)
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=radio
+Group=radio
+WorkingDirectory=/opt/radio-timeline
+EnvironmentFile=/etc/radio-timeline/env
+ExecStart=/opt/radio-timeline/.venv/bin/python -m worker run
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
