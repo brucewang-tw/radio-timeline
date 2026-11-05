@@ -1,9 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Channel, Recording } from "../lib/api";
 import { groupBlocks } from "../lib/grouping";
 import { formatTaipeiClock, parseUtc } from "../lib/time";
+import {
+  MAX_SPAN_MS,
+  MIN_SPAN_MS,
+  formatSpan,
+  selectRange,
+  spanLimitMessage,
+  zoomStep,
+} from "../lib/viewport";
 
 export type TimelineProps = {
   /** 視窗起點（UTC ISO） */
@@ -15,6 +23,8 @@ export type TimelineProps = {
   recordings: Recording[];
   selectedId: string | null;
   onSelect: (recording: Recording) => void;
+  /** TK-28：縮放／拖曳選取後回報新視窗（UTC epoch ms） */
+  onRangeChange?: (fromMs: number, toMs: number) => void;
 };
 
 const WIDTH = 960;
@@ -40,6 +50,7 @@ export default function Timeline({
   recordings,
   selectedId,
   onSelect,
+  onRangeChange,
 }: TimelineProps) {
   const fromMs = parseUtc(from).getTime();
   const toMs = parseUtc(to).getTime();
@@ -108,16 +119,84 @@ export default function Timeline({
     }
     return { singles, groups };
   }, [blocks]);
+  // TK-28：縮放（滾輪／按鈕）與拖曳選取區間
+  const svgRef = useRef<SVGSVGElement>(null);
+  const view = { fromMs, toMs };
+  const toSvgX = (clientX: number) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return LABEL_W;
+    return ((clientX - rect.left) * WIDTH) / rect.width;
+  };
+  const xToMs = (x: number) => fromMs + ((clamp(x, LABEL_W, LABEL_W + plotW) - LABEL_W) / plotW) * span;
+  const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const emit = (v: { fromMs: number; toMs: number }) => {
+    const msg = spanLimitMessage(v);
+    if (msg) {
+      setHint(msg);
+      return;
+    }
+    if (v.toMs - v.fromMs >= MAX_SPAN_MS && span >= MAX_SPAN_MS) setHint("已是最大範圍（24 小時）");
+    else if (v.toMs - v.fromMs <= MIN_SPAN_MS && span <= MIN_SPAN_MS) setHint("已是最小範圍（15 分鐘）");
+    else setHint(null);
+    if (v.fromMs !== fromMs || v.toMs !== toMs) onRangeChange?.(v.fromMs, v.toMs);
+  };
+  const emitRef = useRef(emit);
+  emitRef.current = emit;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const xToMsRef = useRef(xToMs);
+  xToMsRef.current = xToMs;
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY === 0) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) * WIDTH) / rect.width;
+      emitRef.current(zoomStep(viewRef.current, e.deltaY < 0 ? -1 : 1, xToMsRef.current(x)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  const onPlotDown = (e: React.PointerEvent<SVGRectElement>) => {
+    if (e.button !== 0) return;
+    const x = toSvgX(e.clientX);
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    setDrag({ x0: x, x1: x });
+  };
+  const onPlotMove = (e: React.PointerEvent<SVGRectElement>) => {
+    if (drag) setDrag({ ...drag, x1: toSvgX(e.clientX) });
+  };
+  const onPlotUp = (e: React.PointerEvent<SVGRectElement>) => {
+    if (!drag) return;
+    const x1 = toSvgX(e.clientX);
+    setDrag(null);
+    if (Math.abs(x1 - drag.x0) < 4) return; // 視為點擊，不改區間
+    emit(selectRange(xToMs(drag.x0), xToMs(x1)));
+  };
+
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const opened = groups.find((g) => g.key === openGroup) ?? null;
 
   return (
     <div className="timeline" data-testid="timeline">
+      <div className="zoom-bar">
+        <button type="button" data-testid="zoom-in" aria-label="放大" disabled={span <= MIN_SPAN_MS}
+          onClick={() => emit(zoomStep(view, -1))}>＋ 放大</button>
+        <button type="button" data-testid="zoom-out" aria-label="縮小" disabled={span >= MAX_SPAN_MS}
+          onClick={() => emit(zoomStep(view, 1))}>－ 縮小</button>
+        <span data-testid="zoom-span" data-span-ms={span}>跨度：{formatSpan(span)}</span>
+        <span className="meta">（滾輪縮放；在泳道上拖曳可選取區間）</span>
+        {hint && <span className="zoom-hint" role="status" data-testid="range-hint">{hint}</span>}
+      </div>
       <svg
+        ref={svgRef}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         width="100%"
         role="img"
-        aria-label={`${lanes.length} 個頻道時間軸，最近 6 小時`}
+        aria-label={`${lanes.length} 個頻道時間軸，跨度 ${formatSpan(span)}`}
       >
         <rect x={0} y={0} width={WIDTH} height={HEIGHT} fill="#fff" />
         {lanes.map((c, i) => (
@@ -140,6 +219,11 @@ export default function Timeline({
               width={plotW}
               height={LANE_H}
               className="lane-bg"
+              data-testid="lane-plot"
+              style={{ cursor: "crosshair", touchAction: "none" }}
+              onPointerDown={onPlotDown}
+              onPointerMove={onPlotMove}
+              onPointerUp={onPlotUp}
             />
           </g>
         ))}
@@ -157,6 +241,17 @@ export default function Timeline({
             </text>
           </g>
         ))}
+        {drag && Math.abs(drag.x1 - drag.x0) >= 1 && (
+          <rect
+            x={clamp(Math.min(drag.x0, drag.x1), LABEL_W, LABEL_W + plotW)}
+            y={PAD_Y}
+            width={Math.abs(clamp(drag.x1, LABEL_W, LABEL_W + plotW) - clamp(drag.x0, LABEL_W, LABEL_W + plotW))}
+            height={lanesBottom - PAD_Y}
+            className="drag-sel"
+            data-testid="drag-selection"
+            style={{ pointerEvents: "none" }}
+          />
+        )}
         {singles.map(({ r, left, width, y }) => {
           const done = r.has_transcription;
           const selected = r.id === selectedId;

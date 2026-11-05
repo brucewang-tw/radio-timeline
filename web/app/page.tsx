@@ -11,7 +11,8 @@ import {
   type Recording,
   type Segment,
 } from "../lib/api";
-import { defaultRecordingsWindow, formatTaipei } from "../lib/time";
+import { defaultRecordingsWindow, formatTaipei, toUtcIso } from "../lib/time";
+import { formatSpan, spanLimitMessage } from "../lib/viewport";
 
 type WindowRange = { from: string; to: string };
 
@@ -24,6 +25,9 @@ export default function Home() {
   const [segments, setSegments] = useState<Segment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // TK-28：查詢視窗（null = 預設最近 6 小時）
+  const [want, setWant] = useState<WindowRange | null>(null);
+  const [isDefault, setIsDefault] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,17 +35,25 @@ export default function Home() {
       setLoading(true);
       setError(null);
       try {
-        const w = defaultRecordingsWindow();
-        const chans = await fetchChannels();
+        const w = want ?? defaultRecordingsWindow();
+        const limit = spanLimitMessage({
+          fromMs: Date.parse(w.from),
+          toMs: Date.parse(w.to),
+        });
+        if (limit) {
+          setError(limit);
+          return;
+        }
+        const chans = channels ?? (await fetchChannels());
         if (cancelled) return;
-        setChannels(chans);
+        if (!channels) setChannels(chans);
         const rec = await fetchRecordings({
           from: w.from,
           to: w.to,
           channelIds: chans.length ? chans.map((c) => c.id) : undefined,
         });
         if (cancelled) return;
-        setRange({ from: rec.from, to: rec.to });
+        setRange({ from: w.from, to: w.to });
         setRecordings(rec.items);
       } catch (e: unknown) {
         if (!cancelled) {
@@ -51,10 +63,20 @@ export default function Home() {
         if (!cancelled) setLoading(false);
       }
     }
-    void load();
+    const t = setTimeout(() => void load(), want ? 250 : 0);
     return () => {
       cancelled = true;
+      clearTimeout(t);
     };
+    // channels 只在首次載入取得，不作為重新查詢的觸發
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want]);
+
+  const onRangeChange = useCallback((fromMs: number, toMs: number) => {
+    const next = { from: toUtcIso(new Date(fromMs)), to: toUtcIso(new Date(toMs)) };
+    setIsDefault(false);
+    setWant(next);
+    setRange(next);
   }, []);
 
   const onSelect = useCallback((r: Recording) => {
@@ -72,7 +94,7 @@ export default function Home() {
     [recordings, selectedId],
   );
   const windowLabel = range
-    ? `最近 6 小時（${formatTaipei(range.from)} ～ ${formatTaipei(range.to)}，台北時間）`
+    ? `${isDefault ? "最近 6 小時" : formatSpan(Date.parse(range.to) - Date.parse(range.from))}（${formatTaipei(range.from)} ～ ${formatTaipei(range.to)}，台北時間）`
     : "最近 6 小時";
 
   return (
@@ -102,6 +124,7 @@ export default function Home() {
             recordings={recordings}
             selectedId={selectedId}
             onSelect={onSelect}
+            onRangeChange={onRangeChange}
           />
         ) : (
           !loading &&
