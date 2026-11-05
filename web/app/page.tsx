@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FilterBar from "../components/FilterBar";
 import Player from "../components/Player";
 import Timeline from "../components/Timeline";
@@ -20,6 +20,7 @@ import {
   toUtcIso,
 } from "../lib/time";
 import { formatSpan, spanLimitMessage } from "../lib/viewport";
+import { DEFAULT_POLL_MS, resolvePollMs, usePolling } from "../lib/usePolling";
 
 type WindowRange = { from: string; to: string };
 
@@ -39,29 +40,47 @@ export default function Home() {
   const [date, setDate] = useState<string | null>(null);
   const [dateValue, setDateValue] = useState<string>(() => taipeiToday());
   const [channelIds, setChannelIds] = useState<string[] | null>(null);
-
+  // TK-30：輪詢狀態（失敗顯示「更新失敗」，不清除既有資料／選取）
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [pollFailed, setPollFailed] = useState(false);
+  const [pollMs, setPollMs] = useState(DEFAULT_POLL_MS);
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      setError(null);
+    setPollMs(resolvePollMs());
+  }, []);
+
+  // channels 只在首次載入取得；用 ref 讓 refresh 讀到最新值但不當依賴
+  const channelsRef = useRef(channels);
+  channelsRef.current = channels;
+
+  const refreshRecordings = useCallback(
+    async (opts: { showLoading: boolean; isPoll: boolean }) => {
+      if (opts.showLoading) {
+        setLoading(true);
+        setError(null);
+      }
       try {
+        // 最近 6 小時：每次（含輪詢）重算「現在」；固定區間／日期則保留 want
         const w = want ?? defaultRecordingsWindow();
         const limit = spanLimitMessage({
           fromMs: Date.parse(w.from),
           toMs: Date.parse(w.to),
         });
         if (limit) {
-          setError(limit);
+          if (!opts.isPoll) setError(limit);
           return;
         }
-        const chans = channels ?? (await fetchChannels());
-        if (cancelled) return;
-        if (!channels) setChannels(chans);
+        let chans = channelsRef.current;
+        if (!chans) {
+          chans = await fetchChannels();
+          setChannels(chans);
+          channelsRef.current = chans;
+        }
         const ids = channelIds ?? chans.map((c) => c.id);
         if (chans.length && ids.length === 0) {
           setRange({ from: w.from, to: w.to });
           setRecordings([]);
+          setLastUpdated(new Date());
+          setPollFailed(false);
           return;
         }
         const rec = await fetchRecordings({
@@ -69,25 +88,41 @@ export default function Home() {
           to: w.to,
           channelIds: ids.length ? ids : undefined,
         });
-        if (cancelled) return;
+        // 保留篩選／縮放／選取：不改 want、channelIds、selectedId
         setRange({ from: w.from, to: w.to });
         setRecordings(rec.items);
+        setLastUpdated(new Date());
+        setPollFailed(false);
+        if (!opts.isPoll) setError(null);
       } catch (e: unknown) {
-        if (!cancelled) {
+        if (opts.isPoll) {
+          setPollFailed(true);
+        } else {
           setError(e instanceof Error ? e.message : "載入失敗");
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (opts.showLoading) setLoading(false);
       }
-    }
-    const t = setTimeout(() => void load(), want ? 250 : 0);
+    },
+    [want, channelIds],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(() => {
+      if (!cancelled) void refreshRecordings({ showLoading: true, isPoll: false });
+    }, want ? 250 : 0);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-    // channels 只在首次載入取得，不作為重新查詢的觸發
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [want, channelIds]);
+  }, [want, channelIds, refreshRecordings]);
+
+  usePolling(
+    () => refreshRecordings({ showLoading: false, isPoll: true }),
+    pollMs,
+    channels !== null,
+  );
 
   const onRangeChange = useCallback((fromMs: number, toMs: number) => {
     const next = { from: toUtcIso(new Date(fromMs)), to: toUtcIso(new Date(toMs)) };
@@ -161,6 +196,16 @@ export default function Home() {
             onRecent={onRecent}
             onChannelsChange={setChannelIds}
           />
+        )}
+        {lastUpdated && (
+          <p className="meta" data-testid="last-updated">
+            上次更新：{formatTaipei(lastUpdated)}
+          </p>
+        )}
+        {pollFailed && (
+          <p className="error" data-testid="poll-error" role="status">
+            更新失敗
+          </p>
         )}
         {loading && <p className="meta">載入中…</p>}
         {error && <p className="error">載入失敗：{error}</p>}
