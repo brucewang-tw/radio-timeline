@@ -48,3 +48,22 @@ export function defaultRecordingsWindow(now: Date = new Date()): {
   const from = new Date(to.getTime() - DEFAULT_WINDOW_MS);
   return { from: toUtcIso(from), to: toUtcIso(to) };
 }
+
+/** 今天（台北）的 YYYY-MM-DD。 */
+export function taipeiToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: DISPLAY_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/** 台北某日 00:00～隔日 00:00 轉 UTC 視窗（台北固定 UTC+8，無日光節約）。 */
+export function taipeiDayWindow(date: string): { from: string; to: string } {
+  const start = Date.parse(`${date}T00:00:00+08:00`);
+  return {
+    from: toUtcIso(new Date(start)),
+    to: toUtcIso(new Date(start + 24 * 60 * 60 * 1000)),
+  };
+}

@@ -317,3 +317,9 @@ body {
 .zoom-bar button:disabled { cursor: not-allowed; opacity: 0.5; }
 .zoom-hint { color: #b45309; font-weight: 600; }
 .drag-sel { fill: rgba(37, 99, 235, 0.15); stroke: #2563eb; stroke-dasharray: 4 2; }
+
+/* TK-29 篩選列 */
+.filter-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0; }
+.filter-bar button.active { font-weight: bold; outline: 2px solid #2563eb; }
+.filter-channels { display: flex; gap: 10px; align-items: center; border: 1px solid #ccc; padding: 4px 8px; }
+.filter-channels label, .filter-date { display: inline-flex; gap: 4px; align-items: center; }
