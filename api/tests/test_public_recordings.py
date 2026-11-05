@@ -108,3 +108,27 @@ def test_channel_filter_and_inactive_hidden(client, db_session):
     assert [i["id"] for i in r.json()["items"]] == [str(ra.id), str(rb.id)]
     r = client.get("/api/recordings", params={"channel_ids": str(b.id)})
     assert [i["id"] for i in r.json()["items"]] == [str(rb.id)]
+
+
+def test_time_fields_have_no_fractional_seconds(client, db_session):  # 結束時間格式統一
+    import re
+    pat = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+    ch = channel(db_session)
+    rec, _ = recording(db_session, ch, ago=timedelta(hours=1), dur_ms=8616)  # ended_at 帶 .616
+    assert rec.ended_at.microsecond == 616000
+    r = client.get("/api/recordings", params={"channel_ids": str(ch.id)})
+    b = r.json()
+    assert pat.match(b["from"]) and pat.match(b["to"])
+    it = b["items"][0]
+    assert pat.match(it["started_at"]) and pat.match(it["ended_at"])
+    assert it["ended_at"] == rec.ended_at.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_iso_helper_truncates():
+    from datetime import UTC, timezone
+
+    from api.app.timefmt import iso
+    assert iso(datetime(2026, 11, 5, 20, 49, 30, 616000,
+                        tzinfo=timezone(timedelta(hours=8)))) == "2026-11-05T12:49:30Z"
+    assert iso(datetime(2026, 11, 5, 12, 0, tzinfo=UTC)) == "2026-11-05T12:00:00Z"
+    assert iso(None) is None
