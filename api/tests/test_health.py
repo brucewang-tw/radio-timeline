@@ -39,4 +39,5 @@ def test_unknown_route_unified_error():
 
 
 def test_admin_not_exposed():
+    """尚未實作的管理路由維持 404。whoami 見 test_admin_actor。"""
     assert TestClient(app).get("/api/admin/settings").status_code == 404

@@ -6,12 +6,14 @@
 |---|---|
 | 程式碼 | `/opt/radio-timeline`（root 擁有，`.venv`、`web/.next` 在其下） |
 | 執行帳號 | `radio`（system user，nologin） |
-| 環境檔 | `/etc/radio-timeline/env`（root，600；含 DB 密碼，首次安裝隨機產生） |
+| 環境檔 | `/etc/radio-timeline/env`（root，600；含 DB 密碼與管理密碼，首次安裝隨機產生，腳本不印出） |
+| 管理 htpasswd | `/etc/nginx/radio-timeline.htpasswd`（640 root:www-data；install.sh 產生，不進 git） |
+| 管理 allow | `/etc/nginx/snippets/radio-timeline-admin-allow.conf`（由 `ADMIN_ALLOW_CIDRS` 產生） |
 | 匯入目錄 | `/audio/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3`（台北時間，本機磁碟，owner radio） |
 | 內部儲存 | `STORAGE_ROOT=/var/lib/radio-timeline/audio` |
 | 模型快取 | `HF_HOME=/var/lib/radio-timeline/hf`（faster-whisper small） |
 | 服務 | `radio-api`（uvicorn 127.0.0.1:8000）、`radio-worker`、`radio-web`（next start 127.0.0.1:3000）、Nginx :80 |
-| Nginx | `deploy/nginx/radio-timeline.conf`：`/` → web、`/api/` → api（Range 透傳）、`/admin`、`/api/admin` 回 403 |
+| Nginx | `deploy/nginx/radio-timeline.conf`：`/` → web、`/api/` → api（Range 透傳，免驗證）。`/admin` → web、`/api/admin` → api，兩者都要在 `ADMIN_ALLOW_CIDRS` 內並通過 htpasswd；通過後轉送 `X-Remote-User` |
 
 ## 安裝
 
@@ -22,7 +24,9 @@ sudo git clone https://github.com/brucewang-tw/radio-timeline.git /opt/radio-tim
 cd /opt/radio-timeline && sudo bash deploy/install.sh
 ```
 
-`install.sh` 可重跑：安裝套件、建立 radio 帳號與目錄、環境檔（已存在則不覆寫）、PostgreSQL 帳號與資料庫、`.venv`（uv sync --extra worker）、`alembic upgrade head`、seed 145mhz、預載 small 模型、`npm ci && npm run build`、安裝 unit 與 Nginx 設定並重啟服務。
+`install.sh` 可重跑：安裝套件（含 apache2-utils）、建立 radio 帳號與目錄、環境檔（已存在的鍵不覆寫；缺少的 `ADMIN_USER`／`ADMIN_PASSWORD`／`ADMIN_ALLOW_CIDRS` 會補上，密碼不輪替、不印出）、PostgreSQL 帳號與資料庫、`.venv`（uv sync --extra worker）、`alembic upgrade head`、seed、預載 small 模型、`npm ci && npm run build`、產生 htpasswd 與 allow 清單、安裝 unit 與 Nginx 設定並重啟服務。
+
+管理端預設允許 `127.0.0.1`、`::1`、`192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`（本機、家用網段、常見 VPN／WireGuard）。清單外 403，清單內未帶帳密 401。帳號預設 `admin`，密碼只在環境檔。`GET /api/admin/whoami` 回 `{"actor":"<basic auth 使用者>"}`。驗收可跑 `bash deploy/nginx/check_admin_access.sh`（臨時 Nginx，不改系統站台）。
 
 套件來源：全部 Debian 13 官方 apt（PostgreSQL 17、Nginx 1.26、ffmpeg 7.1、Python 3.13、Node.js 20.19／npm 9.2）；uv 以 pip 裝在 `.venv` 內。
 
