@@ -61,7 +61,8 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 - htpasswd：`/etc/nginx/radio-timeline.htpasswd`（640 `root:www-data`），由 install.sh 從環境檔產生，不進 git。
 - allow 清單：`/etc/nginx/snippets/radio-timeline-admin-allow.conf`。
 - Nginx 把 `$remote_user` 轉成 `X-Remote-User`。API 的 `require_actor` 讀這個標頭（沒有或空白 → 401 `UNAUTHORIZED`）。沒有應用層帳號表。
-- 骨架：`GET /api/admin/whoami` → `{"actor":"<使用者>"}`。`GET /api/admin/audit-logs`（TK-33）可依 `from`／`to`／`action` 查操作紀錄並分頁（`page_size` ≤ 200）。寫入用 `api.app.audit.write_audit`，summary 只存前後值。其餘管理 API 與 `/admin` 頁面尚未做（`/admin` 在驗證通過後會落到前端，目前是 404）。
+- 骨架：`GET /api/admin/whoami` → `{"actor":"<使用者>"}`。`GET /api/admin/audit-logs`（TK-33）可依 `from`／`to`／`action` 查操作紀錄並分頁（`page_size` ≤ 200）。寫入用 `api.app.audit.write_audit`，summary 只存前後值。
+- 頻道（TK-34）：`GET /api/admin/channels` 含停用頻道；`POST`、`GET`／`PATCH`／`DELETE /api/admin/channels/{id}`。`channel_key` 存小寫，重複回 409；已有錄音時刪除回 409（請改停用）。成功的新增、修改、刪除各寫一筆 audit。公開 `GET /api/channels` 仍只回啟用頻道。新增或重新啟用後，下一輪匯入會收下先前 `UNKNOWN_CHANNEL`／`CHANNEL_INACTIVE` 的檔案（沿用既有掃描，不改匯入模組）。其餘管理 API 與 `/admin` 頁面尚未做。
 
 ### 手動更新
 
