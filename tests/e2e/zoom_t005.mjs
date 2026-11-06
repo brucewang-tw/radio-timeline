@@ -1,5 +1,5 @@
-// TK-28 / T-004（後半：放大後展開）、T-005（拖曳選取區間 → 僅該範圍）、縮放 15 分～24 小時。
-// 用法（在 web/ 下）：cp ../tests/e2e/zoom_t005.mjs .t005.mjs && BASE=http://127.0.0.1:3100 node .t005.mjs
+// TK-28 / T-004（放大後展開）、T-005（Shift＋拖曳選取區間）。無線電河道：滾輪改平移，縮放用按鈕。
+// cp ../tests/e2e/zoom_t005.mjs .t005.mjs && BASE=http://127.0.0.1:3100 node .t005.mjs
 import { chromium } from "playwright";
 const B = process.env.BASE ?? "http://127.0.0.1:3100";
 const now = Date.now();
@@ -19,7 +19,7 @@ const all = [
 ];
 const queries = [];
 const b = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome" });
-const p = await b.newPage({ viewport: { width: 1200, height: 900 } });
+const p = await b.newPage({ viewport: { width: 1400, height: 1000 } });
 await p.route("**/api/channels", (r) => r.fulfill({ json: { items: channels } }));
 await p.route("**/api/recordings?**", (r) => {
   const u = new URL(r.request().url());
@@ -34,6 +34,9 @@ await p.waitForSelector('[data-testid="lane"]');
 const fails = [];
 const spanMs = async () => Number(await p.locator('[data-testid="zoom-span"]').getAttribute("data-span-ms"));
 const ids = () => p.locator('[data-testid^="recording-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid").slice(10)).sort());
+const plotBox = async () => p.locator('[data-testid="river-plot"]').boundingBox();
+const xAt = (box, f, t, ms) => box.x + ((ms - f) / (t - f)) * box.width;
+
 if ((await spanMs()) !== 6 * 3600000) fails.push("default span " + (await spanMs()));
 if (!(await p.locator('[data-testid="group-g1"]').count())) fails.push("group missing at 6h");
 
@@ -45,14 +48,28 @@ if (!(await p.locator('[data-testid="zoom-out"]').isDisabled())) fails.push("zoo
 const lastQ = queries[queries.length - 1];
 if (Date.parse(lastQ[1]) - Date.parse(lastQ[0]) !== 24 * 3600000) fails.push("24h query " + lastQ);
 
-// 滾輪以群組位置為錨點放大到 15 分鐘 → 群組展開為單筆（T-004 後半）
-for (let i = 0; i < 10; i++) {
-  const box = await p.locator('[data-testid="group-g1"], [data-testid="recording-g2"]').first().boundingBox();
-  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await p.mouse.wheel(0, -100);
-  await p.waitForTimeout(80);
+// 以 Shift＋拖曳把視窗對準群組（約 40 分鐘），再按鈕放大到 15 分 → 展開（T-004 後半）
+{
+  const box = await plotBox();
+  const f = Date.parse(queries[queries.length - 1][0]);
+  const t = Date.parse(queries[queries.length - 1][1]);
+  const g1 = now - 3600 * 1000;
+  // 點在河道下半（刻度上方空白）避免點到氣泡
+  const y = box.y + box.height - 20;
+  await p.keyboard.down("Shift");
+  await p.mouse.move(xAt(box, f, t, g1 - 25 * 60000), y);
+  await p.mouse.down();
+  await p.mouse.move(xAt(box, f, t, g1 + 15 * 60000), y, { steps: 10 });
+  await p.mouse.up();
+  await p.keyboard.up("Shift");
+  await p.waitForTimeout(700);
 }
-await p.waitForTimeout(600);
+for (let i = 0; i < 8; i++) {
+  if (await p.locator('[data-testid="zoom-in"]').isDisabled()) break;
+  await p.locator('[data-testid="zoom-in"]').click({ force: true });
+  await p.waitForTimeout(150);
+}
+await p.waitForTimeout(700);
 if ((await spanMs()) !== 15 * 60000) fails.push("min span " + (await spanMs()));
 if (!(await p.locator('[data-testid="zoom-in"]').isDisabled())) fails.push("zoom-in not disabled at 15m");
 if (await p.locator('[data-testid="group-g1"]').count()) fails.push("group not expanded at 15m");
@@ -60,18 +77,23 @@ const zoomed = await ids();
 for (const id of ["g1", "g2", "g3"]) if (!zoomed.includes(id)) fails.push("expanded missing " + id);
 await p.screenshot({ path: "/tmp/t004-zoomed.png", fullPage: true });
 
-// 回到 6 小時，拖曳選取只含 s1 的區間（約 3.5h 前～2.5h 前）→ 重新查詢、僅該範圍（T-005）
-for (let i = 0; i < 5; i++) await p.locator('[data-testid="zoom-out"]').click();
-await p.waitForTimeout(600);
-const plot = await p.locator('[data-testid="lane-plot"]').first().boundingBox();
-const f0 = Date.parse(queries[queries.length - 1][0]), t0 = Date.parse(queries[queries.length - 1][1]);
-const xAt = (ms) => plot.x + ((ms - f0) / (t0 - f0)) * plot.width;
-const selFrom = now - 3.5 * 3600000, selTo = now - 2.5 * 3600000;
-await p.mouse.move(xAt(selFrom), plot.y + plot.height / 2);
-await p.mouse.down();
-await p.mouse.move(xAt(selTo), plot.y + plot.height / 2, { steps: 8 });
-if (!(await p.locator('[data-testid="drag-selection"]').count())) fails.push("no drag overlay");
-await p.mouse.up();
+// 回到 6 小時後，Shift＋拖曳選取只含 s1 的區間（T-005）
+await p.locator('[data-testid="filter-recent"]').click();
+await p.waitForTimeout(700);
+{
+  const box = await plotBox();
+  const f = Date.parse(queries[queries.length - 1][0]);
+  const t = Date.parse(queries[queries.length - 1][1]);
+  const y = box.y + box.height - 20;
+  const selFrom = now - 3.5 * 3600000, selTo = now - 2.5 * 3600000;
+  await p.keyboard.down("Shift");
+  await p.mouse.move(xAt(box, f, t, selFrom), y);
+  await p.mouse.down();
+  await p.mouse.move(xAt(box, f, t, selTo), y, { steps: 8 });
+  if (!(await p.locator('[data-testid="drag-selection"]').count())) fails.push("no drag overlay");
+  await p.mouse.up();
+  await p.keyboard.up("Shift");
+}
 await p.waitForTimeout(700);
 const q = queries[queries.length - 1];
 const qSpan = Date.parse(q[1]) - Date.parse(q[0]);

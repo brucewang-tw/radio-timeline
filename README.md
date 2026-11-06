@@ -1,6 +1,6 @@
 # radio-timeline
 
-公開無線電通聯瀏覽平台。規格見 `docs/`（PRD／SDD／Spec／Task-Inventory）。
+公開無線電通聯瀏覽平台（前台主視覺「無線電河道」）。規格見 `docs/`（PRD／SDD／Spec／Task-Inventory）。
 
 ## 目錄
 - `api/` FastAPI 服務

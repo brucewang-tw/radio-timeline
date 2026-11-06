@@ -19,7 +19,13 @@ import {
   taipeiToday,
   toUtcIso,
 } from "../lib/time";
-import { formatSpan, spanLimitMessage } from "../lib/viewport";
+import {
+  formatSpan,
+  MAX_SPAN_MS,
+  MIN_SPAN_MS,
+  spanLimitMessage,
+  zoomStep,
+} from "../lib/viewport";
 import { DEFAULT_POLL_MS, resolvePollMs, usePolling } from "../lib/usePolling";
 
 type WindowRange = { from: string; to: string };
@@ -33,14 +39,11 @@ export default function Home() {
   const [segments, setSegments] = useState<Segment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  // TK-28：查詢視窗（null = 預設最近 6 小時）
   const [want, setWant] = useState<WindowRange | null>(null);
   const [isDefault, setIsDefault] = useState(true);
-  // TK-29：篩選（日期 null = 最近 6 小時；頻道 null = 全部）
   const [date, setDate] = useState<string | null>(null);
   const [dateValue, setDateValue] = useState<string>(() => taipeiToday());
   const [channelIds, setChannelIds] = useState<string[] | null>(null);
-  // TK-30：輪詢狀態（失敗顯示「更新失敗」，不清除既有資料／選取）
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [pollFailed, setPollFailed] = useState(false);
   const [pollMs, setPollMs] = useState(DEFAULT_POLL_MS);
@@ -48,7 +51,6 @@ export default function Home() {
     setPollMs(resolvePollMs());
   }, []);
 
-  // channels 只在首次載入取得；用 ref 讓 refresh 讀到最新值但不當依賴
   const channelsRef = useRef(channels);
   channelsRef.current = channels;
 
@@ -59,7 +61,6 @@ export default function Home() {
         setError(null);
       }
       try {
-        // 最近 6 小時：每次（含輪詢）重算「現在」；固定區間／日期則保留 want
         const w = want ?? defaultRecordingsWindow();
         const limit = spanLimitMessage({
           fromMs: Date.parse(w.from),
@@ -88,7 +89,6 @@ export default function Home() {
           to: w.to,
           channelIds: ids.length ? ids : undefined,
         });
-        // 保留篩選／縮放／選取：不改 want、channelIds、selectedId
         setRange({ from: w.from, to: w.to });
         setRecordings(rec.items);
         setLastUpdated(new Date());
@@ -167,52 +167,45 @@ export default function Home() {
     () => recordings.find((r) => r.id === selectedId) ?? null,
     [recordings, selectedId],
   );
+
+  const spanMs = range ? Date.parse(range.to) - Date.parse(range.from) : 6 * 3600000;
   const windowLabel = range
-    ? `${isDefault ? "最近 6 小時" : date && want && want.from === taipeiDayWindow(date).from && want.to === taipeiDayWindow(date).to ? date : formatSpan(Date.parse(range.to) - Date.parse(range.from))}（${formatTaipei(range.from)} ～ ${formatTaipei(range.to)}，台北時間）`
+    ? `${isDefault ? "最近 6 小時" : date && want && want.from === taipeiDayWindow(date).from && want.to === taipeiDayWindow(date).to ? date : formatSpan(spanMs)}（${formatTaipei(range.from)} ～ ${formatTaipei(range.to)}，台北時間）`
     : "最近 6 小時";
 
+  const doZoom = (dir: 1 | -1) => {
+    if (!range) return;
+    const v = zoomStep(
+      { fromMs: Date.parse(range.from), toMs: Date.parse(range.to) },
+      dir,
+    );
+    onRangeChange(v.fromMs, v.toMs);
+  };
+
   return (
-    <main className="page">
-      <header className="header">
-        <h1>無線電通聯時間軸</h1>
+    <main className="page river-page">
+      <header className="river-header">
+        <h1>無線電河道</h1>
         <p className="meta" data-testid="window-label">
           視窗：{windowLabel}
         </p>
-        {channels && channels.length > 0 && (
-          <p className="channel" data-testid="channel-label">
-            頻道：{channels.length} 個
-          </p>
-        )}
         {channels && channels.length === 0 && (
           <p className="meta">目前沒有啟用中的頻道</p>
         )}
-        {channels && channels.length > 0 && (
-          <FilterBar
-            channels={channels}
-            selectedChannelIds={channelIds ?? channels.map((c) => c.id)}
-            date={date}
-            dateValue={dateValue}
-            onDateChange={onDateChange}
-            onRecent={onRecent}
-            onChannelsChange={setChannelIds}
-          />
-        )}
-        {lastUpdated && (
-          <p className="meta" data-testid="last-updated">
-            上次更新：{formatTaipei(lastUpdated)}
-          </p>
-        )}
+        {loading && <p className="meta">載入中…</p>}
+        {error && <p className="error">載入失敗：{error}</p>}
         {pollFailed && (
           <p className="error" data-testid="poll-error" role="status">
             更新失敗
           </p>
         )}
-        {loading && <p className="meta">載入中…</p>}
-        {error && <p className="error">載入失敗：{error}</p>}
       </header>
-      <section className="timeline-slot" aria-label="時間軸">
+
+      <section className="timeline-slot river-slot" aria-label="無線電河道">
         {range && channels && channels.length > 0 && visibleChannels?.length === 0 ? (
-          <p className="placeholder" data-testid="no-channel">請至少選擇一個頻道</p>
+          <p className="placeholder" data-testid="no-channel">
+            請至少選擇一個頻道
+          </p>
         ) : range && visibleChannels && visibleChannels.length > 0 ? (
           <Timeline
             from={range.from}
@@ -228,20 +221,71 @@ export default function Home() {
           !error && <p className="placeholder">尚無頻道資料</p>
         )}
       </section>
-      <section className="transcript-slot" aria-label="逐字稿">
-        <TranscriptCard
-          recording={selected}
-          activeSegmentId={activeSegmentId}
-          onSegmentsLoaded={onSegmentsLoaded}
-        />
-        {selected?.has_transcription && selected.audio_present && (
-          <Player
-            recordingId={selected.id}
-            segments={segments}
+
+      <section className="console" aria-label="控制台">
+        <div className="console-left">
+          {channels && channels.length > 0 && (
+            <FilterBar
+              channels={channels}
+              selectedChannelIds={channelIds ?? channels.map((c) => c.id)}
+              date={date}
+              dateValue={dateValue}
+              onDateChange={onDateChange}
+              onRecent={onRecent}
+              onChannelsChange={setChannelIds}
+            />
+          )}
+          <div className="zoom-bar" data-testid="zoom-bar">
+            <button
+              type="button"
+              data-testid="zoom-in"
+              aria-label="放大"
+              disabled={spanMs <= MIN_SPAN_MS}
+              onClick={() => doZoom(-1)}
+            >
+              ＋ 放大
+            </button>
+            <button
+              type="button"
+              data-testid="zoom-out"
+              aria-label="縮小"
+              disabled={spanMs >= MAX_SPAN_MS}
+              onClick={() => doZoom(1)}
+            >
+              － 縮小
+            </button>
+            <span data-testid="zoom-span" data-span-ms={spanMs}>
+              跨度：{formatSpan(spanMs)}
+            </span>
+            <span className="meta zoom-hint-inline">
+              （拖曳平移；滾輪左右移；Shift＋拖曳選區間）
+            </span>
+          </div>
+        </div>
+
+        <div className="console-right transcript-slot" aria-label="逐字稿">
+          <TranscriptCard
+            recording={selected}
             activeSegmentId={activeSegmentId}
-            onActiveChange={setActiveSegmentId}
+            onSegmentsLoaded={onSegmentsLoaded}
           />
-        )}
+          {selected?.has_transcription && selected.audio_present && (
+            <Player
+              recordingId={selected.id}
+              segments={segments}
+              activeSegmentId={activeSegmentId}
+              onActiveChange={setActiveSegmentId}
+            />
+          )}
+        </div>
+
+        <div className="console-footer">
+          {lastUpdated && (
+            <p className="meta" data-testid="last-updated">
+              上次更新：{formatTaipei(lastUpdated)}
+            </p>
+          )}
+        </div>
       </section>
     </main>
   );
