@@ -1,4 +1,8 @@
-"""Worker 命令列操作（TK-15：手動重試，依 Spec 14.1 B 版以 CLI 取代管理端 API）。"""
+"""Worker 命令列操作（TK-15：手動重試）。
+
+A 版改由 API 重試（TK-35）。CLI 保留為維運備用（P-12），規則不變：
+僅 failed／completed，completed 要 --force。
+"""
 
 from __future__ import annotations
 
@@ -7,6 +11,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import sessionmaker
 
+from api.app.manual_retry import reset_for_manual_retry
 from api.app.models import Transcription
 
 RETRYABLE = {"failed", "completed"}
@@ -37,5 +42,5 @@ def retry_transcription(factory: sessionmaker, tid: str, force: bool = False) ->
         if t.status == "completed" and not force:
             return RetryResult(False, 4, "已 completed；重新轉錄會覆寫結果（含人工修改），"
                                "確認請加 --force", t.status, t.retry_count)
-        t.status, t.retry_count, t.next_retry_at, t.last_error = "pending", 0, None, None
+        reset_for_manual_retry(t)
         return RetryResult(True, 0, "已重置為 pending", "pending", 0)
