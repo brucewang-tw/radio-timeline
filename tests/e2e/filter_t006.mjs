@@ -36,6 +36,14 @@ const fails = [];
 const ids = () => p.locator('[data-testid^="recording-"], [data-testid^="group-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid").replace(/^(recording|group)-/, "")).sort());
 const lanes = () => p.locator('[data-testid="lane"]').count();
 const last = () => queries[queries.length - 1];
+// t35u：篩選欄在河道上方（標題之下、時間軸之上），不在底部控制台
+{
+  const inTop = await p.locator('[data-testid="river-filter"] [data-testid="filter-date"]').count();
+  const d = await p.locator('[data-testid="filter-date"]').boundingBox();
+  const pl = await p.locator('[data-testid="river-plot"]').boundingBox();
+  if (!inTop || !(d && pl && d.y + d.height <= pl.y)) fails.push("filter not above timeline");
+  if (await p.locator('.console [data-testid="filter-date"]').count()) fails.push("filter in console");
+}
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
 if ((await p.locator('[data-testid="filter-date"]').inputValue()) !== today) fails.push("date default not today");
 if ((await ids()).join() !== "r1,r2,r3") fails.push("default items " + (await ids()));

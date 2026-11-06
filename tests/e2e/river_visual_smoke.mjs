@@ -1,4 +1,5 @@
 // 視覺 smoke：氣泡可讀（非細線時長區塊）、4 泳道標籤、控制台文案、無發文／Karma。
+// t35u（2026-11-06）：河道收窄不撐滿、篩選欄在河道上方、DEMO 文字（無音訊）只顯示逐字稿不顯示播放器。
 import { chromium } from "playwright";
 const B = process.env.BASE ?? "http://127.0.0.1:3100";
 const now = Date.now();
@@ -19,13 +20,19 @@ const items = [
   rec("b", "c2", 90, "中壢收費站回堵約三公里"),
   rec("c", "c3", 150, "霧雨路滑請小心"),
   rec("d", "c4", 200, "車聚集合點變更通知"),
+  { ...rec("demo1", "c1", 120, "【示範】緊急頻道例行測試"), audio_present: false },
 ];
 const b = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome" });
 const p = await b.newPage({ viewport: { width: 1440, height: 960 } });
 await p.route("**/api/channels", (r) => r.fulfill({ json: { items: channels } }));
 await p.route("**/api/recordings?**", (r) =>
   r.fulfill({ json: { from: iso(now - 6 * 3600000), to: iso(now), items } }));
-await p.route("**/api/recordings/*/transcription", (r) => r.fulfill({ status: 404, json: {} }));
+await p.route("**/api/recordings/*/transcription", (r) => {
+  if (r.request().url().includes("/demo1/"))
+    return r.fulfill({ json: { recording_id: "demo1", status: "completed", full_text: "【示範】緊急頻道例行測試",
+      edited_at: null, segments: [{ id: "s1", sequence: 0, start_ms: 0, end_ms: 25000, text: "【示範】緊急頻道例行測試" }] } });
+  return r.fulfill({ status: 404, json: {} });
+});
 await p.goto(B + "/", { waitUntil: "networkidle" });
 await p.waitForSelector('[data-testid="lane"]');
 const fails = [];
@@ -43,6 +50,26 @@ for (let i = 0; i < n; i++) {
   const box = await bubbles.nth(i).boundingBox();
   if (!box || box.width < 180) fails.push("thin bubble " + i + " w=" + box?.width);
 }
+// 河道收窄：每泳道 ≤150px、河道區塊不撐滿視窗
+const laneHs = await p.locator('[data-testid="lane"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+if (laneHs.some((h) => h > 150)) fails.push("lane too tall " + laneHs);
+const slot = await p.locator("section.river-slot").boundingBox();
+const shell = await p.locator('[data-testid="river-shell"]').boundingBox();
+if (!slot || slot.height > 960 * 0.85) fails.push("river slot fills screen h=" + slot?.height);
+if (!shell || !slot || slot.height - shell.height > 200) fails.push("too much blank in river " + slot?.height + "/" + shell?.height);
+// 篩選欄在標題之下、時間軸之上
+const h1Box = await p.locator("h1").boundingBox();
+const dateBox = await p.locator('[data-testid="filter-date"]').boundingBox();
+const plotBox = await p.locator('[data-testid="river-plot"]').boundingBox();
+if (!(h1Box && dateBox && plotBox && h1Box.y < dateBox.y && dateBox.y + dateBox.height <= plotBox.y))
+  fails.push("filter not above timeline");
+if (await p.locator('.console [data-testid="filter-date"]').count()) fails.push("filter still in console");
+// DEMO（audio_present=false）：只顯示逐字稿、不顯示播放器
+await p.locator('[data-testid="recording-demo1"]').click();
+await p.waitForSelector('[data-testid="no-audio-note"]');
+await p.waitForSelector('[data-testid="transcript-card"][data-state="ready"]', { timeout: 5000 }).catch(() => {});
+if (await p.locator("audio").count()) fails.push("player shown for demo");
+if (!(await p.locator('[data-testid="transcript-card"]').innerText()).includes("示範")) fails.push("demo transcript missing");
 const body = await p.locator("body").innerText();
 if (!body.includes("日期")) fails.push("missing 日期 label");
 if (!body.includes("最近 6 小時")) fails.push("missing 最近 6 小時");
@@ -53,6 +80,6 @@ for (const bad of ["Karma", "有什麼新鮮事", "Plurk!", "發文"]) {
 }
 await p.screenshot({ path: process.env.SHOT ?? "/tmp/river-smoke.png", fullPage: true });
 await b.close();
-console.log(JSON.stringify({ title, h1, laneNames, bubbles: n }));
+console.log(JSON.stringify({ title, h1, laneNames, bubbles: n, laneHs, slotH: slot?.height, shellH: shell?.height }));
 console.log(fails.length ? "RIVER-SMOKE FAIL: " + fails.join("; ") : "RIVER-SMOKE PASS");
 process.exit(fails.length ? 1 : 0);

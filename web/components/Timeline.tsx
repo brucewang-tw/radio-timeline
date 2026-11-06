@@ -22,10 +22,13 @@ export type TimelineProps = {
 };
 
 const LABEL_W = 118;
-const TRACK_H = 78;
+/** Bruce 2026-11-06（t35u）：河道上下收窄以減少誤觸；3 條錯位軌道保留。 */
+const TRACK_H = 42;
 const TRACK_COUNT = 3;
-const LANE_PAD_Y = 10;
-const AXIS_H = 36;
+const LANE_PAD_Y = 4;
+/** 氣泡卡片高度（單行：膠囊＋預覽文字），需小於 TRACK_H。 */
+const BUBBLE_H = 34;
+const AXIS_H = 30;
 const PLOT_MIN_W = 900;
 
 const CHANNEL_PALETTE = [
@@ -263,7 +266,7 @@ export default function Timeline({
 
   return (
     <div className="timeline river-timeline" data-testid="timeline">
-      <div className="river-shell" style={{ minHeight: riverH }}>
+      <div className="river-shell" data-testid="river-shell" style={{ height: riverH }}>
         <div className="river-lanes-labels" style={{ width: LABEL_W }}>
           {lanes.map((c) => (
             <div
@@ -332,9 +335,9 @@ export default function Timeline({
                         (done ? "已轉錄" : "轉錄中") +
                         (expired ? "（音訊已過期）" : "");
                       const trackTop =
-                        LANE_PAD_Y + n.track * TRACK_H + (TRACK_H - 64) / 2;
+                        LANE_PAD_Y + n.track * TRACK_H + (TRACK_H - BUBBLE_H) / 2;
                       const stemH =
-                        laneH - trackTop - 28 + (lanes.length - 1 - laneIdx) * laneH + 8;
+                        laneH - trackTop - BUBBLE_H + (lanes.length - 1 - laneIdx) * laneH;
                       return (
                         <div
                           key={r.id}
@@ -343,11 +346,12 @@ export default function Timeline({
                             left: n.left,
                             top: trackTop,
                             width: n.width,
+                            height: BUBBLE_H,
                           }}
                         >
                           <div
                             className="bubble-stem"
-                            style={{ height: Math.max(stemH, 24) }}
+                            style={{ height: Math.max(stemH, 12) }}
                             aria-hidden
                           />
                           <button
@@ -380,7 +384,7 @@ export default function Timeline({
                     const key = n.items[0].id;
                     const open = key === openGroup;
                     const trackTop =
-                      LANE_PAD_Y + n.track * TRACK_H + (TRACK_H - 64) / 2;
+                      LANE_PAD_Y + n.track * TRACK_H + (TRACK_H - BUBBLE_H) / 2;
                     const label = `群組 ${n.items.length} 筆`;
                     const toggle = () => setOpenGroup(open ? null : key);
                     return (
@@ -391,9 +395,19 @@ export default function Timeline({
                           left: n.left,
                           top: trackTop,
                           width: n.width,
+                          height: BUBBLE_H,
                         }}
                       >
-                        <div className="bubble-stem" style={{ height: 48 }} aria-hidden />
+                        <div
+                          className="bubble-stem"
+                          style={{
+                            height: Math.max(
+                              laneH - trackTop - BUBBLE_H + (lanes.length - 1 - laneIdx) * laneH,
+                              12,
+                            ),
+                          }}
+                          aria-hidden
+                        />
                         <button
                           type="button"
                           data-bubble

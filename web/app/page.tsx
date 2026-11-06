@@ -184,24 +184,37 @@ export default function Home() {
 
   return (
     <main className="page river-page">
-      <header className="river-header">
-        <h1>無線電河道</h1>
-        <p className="meta" data-testid="window-label">
-          視窗：{windowLabel}
-        </p>
-        {channels && channels.length === 0 && (
-          <p className="meta">目前沒有啟用中的頻道</p>
-        )}
-        {loading && <p className="meta">載入中…</p>}
-        {error && <p className="error">載入失敗：{error}</p>}
-        {pollFailed && (
-          <p className="error" data-testid="poll-error" role="status">
-            更新失敗
-          </p>
-        )}
-      </header>
 
       <section className="timeline-slot river-slot" aria-label="無線電河道">
+        <header className="river-header">
+          <h1>無線電河道</h1>
+          <p className="meta" data-testid="window-label">
+            視窗：{windowLabel}
+          </p>
+          {channels && channels.length === 0 && (
+            <p className="meta">目前沒有啟用中的頻道</p>
+          )}
+          {loading && <p className="meta">載入中…</p>}
+          {error && <p className="error">載入失敗：{error}</p>}
+          {pollFailed && (
+            <p className="error" data-testid="poll-error" role="status">
+              更新失敗
+            </p>
+          )}
+        </header>
+        {channels && channels.length > 0 && (
+          <div className="river-filter" data-testid="river-filter">
+            <FilterBar
+              channels={channels}
+              selectedChannelIds={channelIds ?? channels.map((c) => c.id)}
+              date={date}
+              dateValue={dateValue}
+              onDateChange={onDateChange}
+              onRecent={onRecent}
+              onChannelsChange={setChannelIds}
+            />
+          </div>
+        )}
         {range && channels && channels.length > 0 && visibleChannels?.length === 0 ? (
           <p className="placeholder" data-testid="no-channel">
             請至少選擇一個頻道
@@ -224,17 +237,6 @@ export default function Home() {
 
       <section className="console" aria-label="控制台">
         <div className="console-left">
-          {channels && channels.length > 0 && (
-            <FilterBar
-              channels={channels}
-              selectedChannelIds={channelIds ?? channels.map((c) => c.id)}
-              date={date}
-              dateValue={dateValue}
-              onDateChange={onDateChange}
-              onRecent={onRecent}
-              onChannelsChange={setChannelIds}
-            />
-          )}
           <div className="zoom-bar" data-testid="zoom-bar">
             <button
               type="button"
@@ -269,6 +271,11 @@ export default function Home() {
             activeSegmentId={activeSegmentId}
             onSegmentsLoaded={onSegmentsLoaded}
           />
+          {selected?.has_transcription && !selected.audio_present && (
+            <p className="meta no-audio-note" data-testid="no-audio-note">
+              此筆無錄音可播放（示範文字或音訊已過期），僅顯示逐字稿。
+            </p>
+          )}
           {selected?.has_transcription && selected.audio_present && (
             <Player
               recordingId={selected.id}

@@ -37,6 +37,8 @@ const blockLane = {
   r3: await laneOf("r3"),
 };
 const orphan = await p.locator('[data-testid="recording-rx"]').count();
+const laneHs = await p.locator('[data-testid="lane"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+const bubbleH = await p.locator('[data-testid="recording-r1"]').evaluate((el) => el.getBoundingClientRect().height);
 const bubbleW = await p.locator('[data-testid="recording-r1"]').evaluate((el) => el.getBoundingClientRect().width);
 await b.close();
 const fails = [];
@@ -46,6 +48,9 @@ if (!(blockLane.r1 === "145mhz" && blockLane.r2 === "bbb" && blockLane.r3 === "c
 if (orphan !== 0) fails.push("orphan rendered");
 if (recQuery.split(",").sort().join() !== "c1,c2,c3") fails.push("query " + recQuery);
 if (!(bubbleW >= 200)) fails.push("bubble too narrow " + bubbleW);
-console.log(JSON.stringify({ lanes, labels, blockLane, orphan, recQuery, bubbleW }));
+// t35u：泳道收窄（3 軌錯位保留），每泳道 ≤150px；氣泡卡片跟著變矮但仍可讀
+if (laneHs.some((h) => h > 150 || h < 90)) fails.push("lane height " + laneHs);
+if (!(bubbleH >= 24 && bubbleH <= 44)) fails.push("bubble height " + bubbleH);
+console.log(JSON.stringify({ lanes, labels, blockLane, orphan, recQuery, bubbleW, bubbleH, laneHs }));
 console.log(fails.length ? "T-003 FAIL: " + fails.join("; ") : "T-003 PASS");
 process.exit(fails.length ? 1 : 0);

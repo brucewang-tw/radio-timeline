@@ -52,11 +52,13 @@ body {
 }
 
 .river-header {
-  position: absolute;
+  position: relative;
   z-index: 5;
-  top: 0.75rem;
-  left: 1.25rem;
-  pointer-events: none;
+  padding: 0.75rem 1.25rem 0.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 1rem;
 }
 .river-header h1 {
   margin: 0;
@@ -67,22 +69,33 @@ body {
 }
 .river-header .meta,
 .river-header .error {
-  margin: 0.2rem 0 0;
+  margin: 0;
   font-size: 0.85rem;
   color: rgba(255, 255, 255, 0.82);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
-  pointer-events: auto;
 }
 .river-header .error {
   color: #fecdd3;
 }
 
+/* 篩選欄（日期／最近 6 小時／頻道）：標題之下、時間軸之上（Bruce 2026-11-06 t35u） */
+.river-filter {
+  position: relative;
+  z-index: 5;
+  margin: 0 0.75rem 0.5rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(20, 24, 32, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+}
+
 /* ===== River background ===== */
 .river-slot {
-  flex: 1 1 auto;
+  /* 高度貼齊標題＋篩選欄＋泳道＋刻度尺，不撐滿整螢幕（減少可點空白） */
+  flex: 0 0 auto;
   margin: 0;
-  padding: 3.2rem 0 0.5rem;
-  min-height: 420px;
+  padding: 0 0 0.4rem;
   border: none;
   border-radius: 0;
   background:
@@ -227,15 +240,14 @@ body {
 .bubble {
   position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
   width: 100%;
-  min-height: 56px;
-  max-height: 72px;
-  padding: 8px 10px 8px;
+  height: 100%;
+  padding: 0 10px;
   border: 1px solid rgba(255, 255, 255, 0.55);
-  border-radius: 14px;
+  border-radius: 10px;
   background: var(--card-surface);
   backdrop-filter: blur(12px);
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.14);
@@ -266,6 +278,7 @@ body {
 
 .bubble-pill {
   display: inline-block;
+  flex: 0 0 auto;
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
@@ -278,18 +291,18 @@ body {
   font-size: 13px;
   line-height: 1.4;
   color: var(--card-text);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
   overflow: hidden;
-  width: 100%;
-  word-break: break-word;
+  text-overflow: ellipsis;
 }
 
 .group-count {
   position: absolute;
-  top: -8px;
-  right: -8px;
+  top: -6px;
+  right: -6px;
   min-width: 22px;
   height: 22px;
   padding: 0 6px;
@@ -339,7 +352,7 @@ body {
 .drag-sel {
   position: absolute;
   top: 0;
-  bottom: 36px;
+  bottom: 30px;
   background: rgba(255, 87, 77, 0.18);
   border: 1px dashed #ff574d;
   pointer-events: none;
@@ -402,7 +415,8 @@ body {
 
 /* ===== Dark console ===== */
 .console {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  align-content: start;
   background: var(--console-bg);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding: 0.85rem 1.1rem 0.65rem;

@@ -29,6 +29,7 @@ ORM 模型：`api/app/models.py`；migration：`migrations/versions/`。
 
 ```bash
 uv run python deploy/seed_channel.py   # 預建 145mhz 緊急頻道、144880 國道1號、144860 國道3號、144680 小車俱樂部，可重複執行
+uv run python deploy/seed_demo.py      # DEMO 示範文字通聯（無音訊、audio_present=false、逐字稿 completed），可重複執行；每次以「現在」重置時間
 ```
 
 ## 轉錄 worker 與手動重試（TK-13～TK-15）

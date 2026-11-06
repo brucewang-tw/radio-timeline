@@ -51,6 +51,7 @@ UV_PROJECT_ENVIRONMENT="$APP/.venv" .venv/bin/uv sync --frozen --no-dev --extra 
 set -a; . "$ENVF"; set +a
 .venv/bin/alembic upgrade head
 .venv/bin/python deploy/seed_channel.py
+.venv/bin/python deploy/seed_demo.py
 
 # faster-whisper small 預先下載
 runuser -u radio -- env HF_HOME=/var/lib/radio-timeline/hf "$APP/.venv/bin/python" -c \
