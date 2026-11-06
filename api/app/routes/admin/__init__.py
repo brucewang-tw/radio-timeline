@@ -1,16 +1,18 @@
-"""管理 API（TK-32 骨架，TK-33 audit 查詢）。
+"""管理 API（TK-32 骨架，TK-33 audit，TK-34 頻道 CRUD）。
 
 路由都掛在這個 router 上，套用 require_actor。
-尚未實作頻道 CRUD、保留天數、匯入紀錄或 /admin 頁面。
+尚未實作保留天數、匯入紀錄、轉錄編輯或 /admin 頁面。
 """
 
 from fastapi import APIRouter, Depends
 
 from api.app.actor import Actor, require_actor
-from api.app.routes.admin.audit import mount
+from api.app.routes.admin.audit import mount as mount_audit
+from api.app.routes.admin.channels import mount as mount_channels
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_actor)])
-mount(router)
+mount_audit(router)
+mount_channels(router)
 
 
 @router.get("/whoami")

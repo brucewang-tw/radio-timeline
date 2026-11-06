@@ -55,7 +55,8 @@ def test_require_actor_strips_and_rejects_blank():
 
 def test_unimplemented_admin_route_stays_404(api):
     assert api.get("/api/admin/settings").status_code == 404
-    assert api.get("/api/admin/channels").status_code == 404
+    # TK-34 已實作頻道清單；沒帶 actor 是 401，不是 404。
+    assert api.get("/api/admin/channels").status_code == 401
 
 
 def test_public_routes_do_not_use_actor_dependency(api):
