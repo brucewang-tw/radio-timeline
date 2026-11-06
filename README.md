@@ -46,7 +46,22 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 
 ## 部署與更新（TK-25）
 
-安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、STORAGE_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_CONCURRENCY=1、HF_HOME），改完 `sudo systemctl restart radio-api radio-worker`。
+安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、STORAGE_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_CONCURRENCY=1、HF_HOME、管理端見下節），改完 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。
+
+## 管理端存取（TK-32，F-016）
+
+`/admin` 與 `/api/admin` 只允許 `ADMIN_ALLOW_CIDRS`（Nginx `allow`／`deny`），並且要 htpasswd basic auth。公開路徑（`/`、`/api/health`、`/api/channels`、`/api/recordings`、音訊）不驗證。清單外的來源 IP 回 403（有沒有帶帳密都一樣）；清單內沒帶帳密回 401。判斷用的是 Nginx 看到的 `$remote_addr`，不採用客戶端自己送的 `X-Forwarded-For`。
+
+| 鍵 | 預設 | 說明 |
+|---|---|---|
+| `ADMIN_USER` | `admin` | basic auth 使用者。改了之後重跑 install.sh |
+| `ADMIN_PASSWORD` | install.sh 以 `openssl rand -base64 24` 產生一次 | 只寫在 `/etc/radio-timeline/env`（600）。已有非空值就不輪替，腳本不印出。請在 VM 上直接看該檔，不要貼到別處 |
+| `ADMIN_ALLOW_CIDRS` | `127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12` | 逗號分隔。含本機、常見家用網段與 VPN（含 WireGuard 常用的 10/8、172.16/12） |
+
+- htpasswd：`/etc/nginx/radio-timeline.htpasswd`（640 `root:www-data`），由 install.sh 從環境檔產生，不進 git。
+- allow 清單：`/etc/nginx/snippets/radio-timeline-admin-allow.conf`。
+- Nginx 把 `$remote_user` 轉成 `X-Remote-User`。API 的 `require_actor` 讀這個標頭（沒有或空白 → 401 `UNAUTHORIZED`）。沒有應用層帳號表。
+- 骨架：`GET /api/admin/whoami` → `{"actor":"<使用者>"}`。其餘管理 API 與 `/admin` 頁面尚未做（`/admin` 在驗證通過後會落到前端，目前是 404）。
 
 ### 手動更新
 

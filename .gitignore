@@ -11,3 +11,4 @@ web/out/
 *.mp3
 *.tmp
 *.part
+*.htpasswd

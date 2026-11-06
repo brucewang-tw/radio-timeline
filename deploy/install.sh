@@ -2,6 +2,7 @@
 # radio-timeline VM 安裝／更新腳本（可重跑）。以 root 在 /opt/radio-timeline 執行：
 #   sudo bash deploy/install.sh
 # 不含 TLS、NAS 掛載、備份。DB 密碼只產生一次，存在 /etc/radio-timeline/env（600）。
+# 管理密碼同樣只放該檔：缺少 ADMIN_PASSWORD 時用 openssl rand 寫入，不印出、不輪替既有值。
 set -euo pipefail
 APP=/opt/radio-timeline
 ENVF=/etc/radio-timeline/env
@@ -9,7 +10,7 @@ cd "$APP"
 chown -R root:root "$APP"; chmod -R a+rX,go-w "$APP"
 export DEBIAN_FRONTEND=noninteractive
 
-apt-get install -y -q postgresql nginx python3-venv git ffmpeg curl nodejs npm >/dev/null
+apt-get install -y -q postgresql nginx apache2-utils openssl python3-venv git ffmpeg curl nodejs npm >/dev/null
 
 id radio >/dev/null 2>&1 || useradd --system --home /var/lib/radio-timeline --shell /usr/sbin/nologin radio
 install -d -o radio -g radio -m 755 /audio /var/lib/radio-timeline /var/lib/radio-timeline/audio /var/lib/radio-timeline/hf
@@ -49,6 +50,7 @@ unset dbpw
 UV_PROJECT_ENVIRONMENT="$APP/.venv" .venv/bin/uv sync --frozen --no-dev --extra worker -q
 
 set -a; . "$ENVF"; set +a
+unset ADMIN_PASSWORD
 .venv/bin/alembic upgrade head
 .venv/bin/python deploy/seed_channel.py
 .venv/bin/python deploy/seed_demo.py
@@ -66,6 +68,11 @@ cd "$APP"
 chown -R root:root "$APP"; chmod -R a+rX,go-w "$APP"
 
 install -m 644 deploy/systemd/radio-*.service /etc/systemd/system/
+python3 "$APP/deploy/nginx/admin_access.py" provision \
+  --env-file "$ENVF" \
+  --htpasswd /etc/nginx/radio-timeline.htpasswd \
+  --allow-file /etc/nginx/snippets/radio-timeline-admin-allow.conf
+install -m 644 deploy/nginx/admin-auth.conf /etc/nginx/snippets/radio-timeline-admin-auth.conf
 install -m 644 deploy/nginx/radio-timeline.conf /etc/nginx/sites-available/radio-timeline.conf
 ln -sf /etc/nginx/sites-available/radio-timeline.conf /etc/nginx/sites-enabled/radio-timeline.conf
 rm -f /etc/nginx/sites-enabled/default
