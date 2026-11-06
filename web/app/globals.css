@@ -80,6 +80,10 @@ body {
 
 /* 篩選欄（日期／最近 6 小時／頻道）：標題之下、時間軸之上（Bruce 2026-11-06 t35u） */
 .river-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
   position: relative;
   z-index: 5;
   margin: 0 0.75rem 0.5rem;
@@ -287,6 +291,12 @@ body {
   color: #fff;
   background: var(--pill, #e2560b);
 }
+.bubble-pill.swatch {
+  width: 10px;
+  height: 18px;
+  padding: 0;
+  border-radius: 3px;
+}
 .bubble-text {
   font-size: 13px;
   line-height: 1.4;
@@ -417,14 +427,15 @@ body {
 .console {
   flex: 1 1 auto;
   align-content: start;
+  /* t36u：控制台只留逐字稿／播放器與上次更新 */
   background: var(--console-bg);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding: 0.85rem 1.1rem 0.65rem;
   display: grid;
-  grid-template-columns: minmax(280px, 1.1fr) minmax(320px, 1fr);
+  grid-template-columns: 1fr;
   grid-template-areas:
-    "left right"
-    "foot foot";
+    "right"
+    "foot";
   gap: 0.85rem 1.25rem;
   box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
 }

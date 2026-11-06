@@ -51,7 +51,7 @@ function channelColor(channels: Channel[], channelId: string): string {
 
 function previewText(r: Recording): string {
   if (r.preview && r.preview.trim()) return r.preview.trim();
-  return r.has_transcription ? "已轉錄（無預覽）" : "轉錄中…";
+  return r.has_transcription ? "（無預覽）" : "轉錄中…";
 }
 
 /**
@@ -373,9 +373,12 @@ export default function Timeline({
                               onSelect(r);
                             }}
                           >
-                            <span className="bubble-pill">
-                              {done ? "已轉錄" : "轉錄中"}
-                            </span>
+                            {/* t36u：不顯示「已轉錄」；保留頻道色塊，轉錄中才標字 */}
+                            {done ? (
+                              <span className="bubble-pill swatch" aria-hidden />
+                            ) : (
+                              <span className="bubble-pill">轉錄中</span>
+                            )}
                             <span className="bubble-text">{previewText(r)}</span>
                           </button>
                         </div>
@@ -494,8 +497,8 @@ export default function Timeline({
                   >
                     {formatTaipeiClock(parseUtc(r.started_at))}｜
                     {Math.round(r.duration_ms / 1000)} 秒｜
-                    {r.has_transcription ? "已轉錄" : "轉錄中"}
-                    {!r.audio_present ? "｜音訊已過期" : ""}
+                    {r.has_transcription ? "" : "轉錄中"}
+                    {!r.audio_present ? (r.has_transcription ? "無音訊" : "｜無音訊") : ""}
                     {r.preview ? `｜${r.preview}` : ""}
                   </button>
                 </li>
@@ -510,8 +513,9 @@ export default function Timeline({
         </span>
       )}
 
-      <p className="selection" data-testid="selection">
-        {selectedId ? `已選取錄音 ${selectedId}` : "點選氣泡以選取通聯"}
+      {/* t36u：不在畫面上顯示錄音 uuid；僅供螢幕閱讀器 */}
+      <p className="sr-only" data-testid="selection" aria-live="polite">
+        {selectedId ? "已選取通聯" : "點選氣泡以選取通聯"}
       </p>
       <span className="sr-only" data-bubble-width={BUBBLE_W}>
         bubble-width

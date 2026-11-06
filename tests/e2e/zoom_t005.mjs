@@ -32,6 +32,9 @@ await p.route("**/api/recordings/*/transcription", (r) => r.fulfill({ status: 40
 await p.goto(B + "/", { waitUntil: "networkidle" });
 await p.waitForSelector('[data-testid="lane"]');
 const fails = [];
+// t36u：縮放按鈕（data-testid 不變）位於上方工具列（標題之下、時間軸之上），不在底部控制台
+if ((await p.locator('[data-testid="river-filter"] [data-testid="zoom-bar"]').count()) !== 1) fails.push("zoom-bar not in top bar");
+if (await p.locator('.console [data-testid="zoom-in"]').count()) fails.push("zoom-in in console");
 const spanMs = async () => Number(await p.locator('[data-testid="zoom-span"]').getAttribute("data-span-ms"));
 const ids = () => p.locator('[data-testid^="recording-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid").slice(10)).sort());
 const plotBox = async () => p.locator('[data-testid="river-plot"]').boundingBox();

@@ -202,8 +202,9 @@ export default function Home() {
             </p>
           )}
         </header>
-        {channels && channels.length > 0 && (
-          <div className="river-filter" data-testid="river-filter">
+        {/* 上方工具列：日期／最近 6 小時／頻道＋縮放（Bruce 2026-11-06 t35u／t36u） */}
+        <div className="river-filter" data-testid="river-filter">
+          {channels && channels.length > 0 && (
             <FilterBar
               channels={channels}
               selectedChannelIds={channelIds ?? channels.map((c) => c.id)}
@@ -213,30 +214,7 @@ export default function Home() {
               onRecent={onRecent}
               onChannelsChange={setChannelIds}
             />
-          </div>
-        )}
-        {range && channels && channels.length > 0 && visibleChannels?.length === 0 ? (
-          <p className="placeholder" data-testid="no-channel">
-            請至少選擇一個頻道
-          </p>
-        ) : range && visibleChannels && visibleChannels.length > 0 ? (
-          <Timeline
-            from={range.from}
-            to={range.to}
-            channels={visibleChannels}
-            recordings={recordings}
-            selectedId={selectedId}
-            onSelect={onSelect}
-            onRangeChange={onRangeChange}
-          />
-        ) : (
-          !loading &&
-          !error && <p className="placeholder">尚無頻道資料</p>
-        )}
-      </section>
-
-      <section className="console" aria-label="控制台">
-        <div className="console-left">
+          )}
           <div className="zoom-bar" data-testid="zoom-bar">
             <button
               type="button"
@@ -264,7 +242,27 @@ export default function Home() {
             </span>
           </div>
         </div>
+        {range && channels && channels.length > 0 && visibleChannels?.length === 0 ? (
+          <p className="placeholder" data-testid="no-channel">
+            請至少選擇一個頻道
+          </p>
+        ) : range && visibleChannels && visibleChannels.length > 0 ? (
+          <Timeline
+            from={range.from}
+            to={range.to}
+            channels={visibleChannels}
+            recordings={recordings}
+            selectedId={selectedId}
+            onSelect={onSelect}
+            onRangeChange={onRangeChange}
+          />
+        ) : (
+          !loading &&
+          !error && <p className="placeholder">尚無頻道資料</p>
+        )}
+      </section>
 
+      <section className="console" aria-label="控制台">
         <div className="console-right transcript-slot" aria-label="逐字稿">
           <TranscriptCard
             recording={selected}

@@ -1,4 +1,5 @@
 // 視覺 smoke：氣泡可讀（非細線時長區塊）、4 泳道標籤、控制台文案、無發文／Karma。
+// t36u：縮放在上方工具列；氣泡不顯示「已轉錄」；畫面不顯示「已選取錄音 uuid」。
 // t35u（2026-11-06）：河道收窄不撐滿、篩選欄在河道上方、DEMO 文字（無音訊）只顯示逐字稿不顯示播放器。
 import { chromium } from "playwright";
 const B = process.env.BASE ?? "http://127.0.0.1:3100";
@@ -64,6 +65,14 @@ const plotBox = await p.locator('[data-testid="river-plot"]').boundingBox();
 if (!(h1Box && dateBox && plotBox && h1Box.y < dateBox.y && dateBox.y + dateBox.height <= plotBox.y))
   fails.push("filter not above timeline");
 if (await p.locator('.console [data-testid="filter-date"]').count()) fails.push("filter still in console");
+// t36u：縮放在上方工具列（篩選欄旁），不在底部控制台
+const zoomTop = await p.locator('[data-testid="river-filter"] [data-testid="zoom-in"]').count()
+  + await p.locator('[data-testid="river-filter"] [data-testid="zoom-out"]').count();
+const zoomBox = await p.locator('[data-testid="zoom-in"]').boundingBox();
+if (zoomTop !== 2 || !(zoomBox && zoomBox.y + zoomBox.height <= plotBox.y)) fails.push("zoom not in top bar");
+if (await p.locator('.console [data-testid="zoom-bar"]').count()) fails.push("zoom still in console");
+const bubbleTexts = await p.locator("[data-bubble]").allInnerTexts();
+if (bubbleTexts.some((t) => t.includes("已轉錄"))) fails.push("bubble shows 已轉錄");
 // DEMO（audio_present=false）：只顯示逐字稿、不顯示播放器
 await p.locator('[data-testid="recording-demo1"]').click();
 await p.waitForSelector('[data-testid="no-audio-note"]');
@@ -71,6 +80,7 @@ await p.waitForSelector('[data-testid="transcript-card"][data-state="ready"]', {
 if (await p.locator("audio").count()) fails.push("player shown for demo");
 if (!(await p.locator('[data-testid="transcript-card"]').innerText()).includes("示範")) fails.push("demo transcript missing");
 const body = await p.locator("body").innerText();
+if (/已選取錄音/.test(body) || body.includes("demo1")) fails.push("selection uuid visible");
 if (!body.includes("日期")) fails.push("missing 日期 label");
 if (!body.includes("最近 6 小時")) fails.push("missing 最近 6 小時");
 if (!body.includes("逐字稿")) fails.push("missing 逐字稿");
