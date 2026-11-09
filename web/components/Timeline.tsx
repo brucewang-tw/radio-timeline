@@ -501,7 +501,7 @@ export default function Timeline({
                     {formatTaipeiClock(parseUtc(r.started_at))}｜
                     {Math.round(r.duration_ms / 1000)} 秒｜
                     {r.has_transcription ? "" : "轉錄中"}
-                    {!r.audio_present ? (r.has_transcription ? "無音訊" : "｜無音訊") : ""}
+                    {!r.audio_present ? (r.has_transcription ? "音訊已過期" : "｜音訊已過期") : ""}
                     {r.preview ? `｜${r.preview}` : ""}
                   </button>
                 </li>
