@@ -11,6 +11,9 @@ WorkingDirectory=/opt/radio-timeline/web
 Environment=NODE_ENV=production
 Environment=API_ORIGIN=http://127.0.0.1:8000
 ExecStart=/usr/bin/npx --no-install next start -H 127.0.0.1 -p 3000
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=radio-web
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
