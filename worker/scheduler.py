@@ -1,7 +1,8 @@
-"""APScheduler：每 5 分鐘匯入（Spec 9，Q-15）；轉錄 worker 每 10 秒輪詢（TK-13）。"""
+"""APScheduler：每 5 分鐘匯入（Spec 9）；轉錄每 10 秒；每日 03:00（Asia/Taipei）清音訊（TK-39）。"""
 
 import logging
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from sqlalchemy import create_engine
@@ -9,8 +10,10 @@ from sqlalchemy.orm import sessionmaker
 
 from worker.config import WorkerSettings
 from worker.importer.job import run_import_job
+from worker.lifecycle.purge import purge_expired_audio
 
 log = logging.getLogger("radio_timeline.worker")
+TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 def import_tick(factory, cfg: WorkerSettings, trigger: str = "schedule"):
@@ -37,6 +40,18 @@ def transcribe_tick(worker):
         log.info("transcription %s -> %s", o.transcription_id, o.status)
 
 
+def purge_tick(factory, cfg: WorkerSettings):
+    with factory() as session:
+        try:
+            result = purge_expired_audio(session, cfg.storage_root)
+        except Exception:
+            session.rollback()
+            log.exception("audio purge failed")
+            raise
+    log.info("audio purge %s", result)
+    return result
+
+
 def build_scheduler(cfg: WorkerSettings) -> BlockingScheduler:
     factory = sessionmaker(create_engine(cfg.database_url, pool_pre_ping=True))
     sched = BlockingScheduler(timezone="UTC")
@@ -46,4 +61,8 @@ def build_scheduler(cfg: WorkerSettings) -> BlockingScheduler:
     tw = build_transcription_worker(factory, cfg)
     sched.add_job(transcribe_tick, "interval", seconds=cfg.transcribe_poll_seconds, args=[tw],
                   id="transcribe", max_instances=1, coalesce=True)
+    # 掛在既有 radio-worker 行程，不另建 systemd timer。錯過 03:00 的 6 小時內補跑一次。
+    sched.add_job(purge_tick, "cron", hour=3, minute=0, timezone=TAIPEI,
+                  args=[factory, cfg], id="purge", max_instances=1, coalesce=True,
+                  misfire_grace_time=6 * 3600)
     return sched

@@ -1,4 +1,4 @@
-"""python -m worker {import-once|transcribe-once|run|transcribe-sample <file>|
+"""python -m worker {import-once|transcribe-once|purge-once|run|transcribe-sample <file>|
                     retry <transcription_id> [--force]}"""
 
 import argparse
@@ -18,8 +18,8 @@ from worker.scheduler import build_scheduler, import_tick
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m worker")
     p.add_argument("command",
-                   choices=["import-once", "transcribe-once", "run", "transcribe-sample",
-                            "retry"])
+                   choices=["import-once", "transcribe-once", "purge-once", "run",
+                            "transcribe-sample", "retry"])
     p.add_argument("file", nargs="?", help="transcribe-sample 的檔案；retry 的 transcription id")
     p.add_argument("--force", action="store_true", help="retry 已 completed 的項目（會覆寫結果）")
     a = p.parse_args(argv)
@@ -45,6 +45,14 @@ def main(argv=None) -> int:
         print(json.dumps({"job_id": str(out.job_id) if out.job_id else None,
                           "status": out.status}))
         return 0 if out.status in ("succeeded", "partial", "skipped") else 1
+    if a.command == "purge-once":
+        from worker.lifecycle.purge import purge_expired_audio
+
+        factory = sessionmaker(create_engine(cfg.database_url))
+        with factory() as session:
+            result = purge_expired_audio(session, cfg.storage_root)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result["failed"] == 0 else 1
     if a.command == "transcribe-once":
         from worker.scheduler import build_transcription_worker
 

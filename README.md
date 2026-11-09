@@ -35,10 +35,11 @@ uv run python deploy/seed_demo.py      # DEMO 示範文字通聯（無音訊、a
 ## 轉錄 worker 與手動重試（TK-13～TK-15）
 
 ```bash
-uv run python -m worker run              # 常駐：匯入每 5 分、轉錄每 10 秒輪詢
+uv run python -m worker run              # 常駐：匯入每 5 分、轉錄每 10 秒、每天 03:00（台北）清音訊
 uv run python -m worker transcribe-once  # 手動跑一輪轉錄（TRANSCRIBE_CONCURRENCY 預設 1）
 uv run python -m worker retry <transcription_id>          # failed → pending，retry_count 歸零
 uv run python -m worker retry <transcription_id> --force  # completed 重新轉錄（會覆寫結果）
+uv run python -m worker purge-once       # 立刻依 audio_retention_days 清一輪過期音訊
 ```
 
 retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（processing、pending、retry_wait）；4 completed 未加 `--force`。管理 API 的重試見下方 TK-35；CLI 規則不變，作為維運備用。
@@ -64,7 +65,8 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 - 骨架：`GET /api/admin/whoami` → `{"actor":"<使用者>"}`。`GET /api/admin/audit-logs`（TK-33）可依 `from`／`to`／`action` 查操作紀錄並分頁（`page_size` ≤ 200）。寫入用 `api.app.audit.write_audit`，summary 只存前後值。
 - 頻道（TK-34）：`GET /api/admin/channels` 含停用頻道；`POST`、`GET`／`PATCH`／`DELETE /api/admin/channels/{id}`。`channel_key` 存小寫，重複回 409；已有錄音時刪除回 409（請改停用）。成功的新增、修改、刪除各寫一筆 audit。公開 `GET /api/channels` 仍只回啟用頻道。新增或重新啟用後，下一輪匯入會收下先前 `UNKNOWN_CHANNEL`／`CHANNEL_INACTIVE` 的檔案（沿用既有掃描，不改匯入模組）。
 - 轉錄（TK-35）：`POST /api/admin/transcriptions/{id}/retry`（`processing` 回 409；其餘重置為 pending、`retry_count` 歸零）。`PATCH /api/admin/segments/{id}` 改句子並以換行重組 `full_text`，空字串回 400，時間戳不可改。`PATCH /api/admin/transcriptions/{id}` 只在沒有句子時改全文，否則 409。兩者寫 audit，summary 不存逐字稿全文，也不留歷程表。
-- 保留天數（TK-36）：`GET`／`PUT /api/admin/settings/retention`。整數 1–365，預設 14（`settings.audio_retention_days`）。成功的 PUT 寫 `settings.retention.update`，summary 為 `{"from", "to"}`。清除排程尚未做。
+- 保留天數（TK-36）：`GET`／`PUT /api/admin/settings/retention`。整數 1–365，預設 14（`settings.audio_retention_days`）。成功的 PUT 寫 `settings.retention.update`，summary 為 `{"from", "to"}`。
+- 音訊清除（TK-39）：`radio-worker` 每天 03:00（Asia/Taipei）刪除 `started_at` 早於現在減保留天數、且 `audio_present` 的內部音訊，設 `audio_present=false`、`audio_purged_at`，逐字稿與匯入目錄原檔保留。每輪一筆 `recording.audio_purged`（actor=`system`）。手動：`python -m worker purge-once`。
 - 匯入紀錄（TK-37）：`GET /api/admin/import-jobs?page=1&page_size=50`（`page_size` ≤ 200）。`POST /api/admin/import-jobs` 以 `IMPORT_ROOTS` 手動跑一輪（202）；已有 `running` 回 409。成功觸發寫 `import.manual_trigger`。
 - 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。公開河道頁不變。
 
