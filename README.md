@@ -88,9 +88,82 @@ curl -s localhost/api/health            # 應回 200
 ```bash
 # 環境檔是 600 root，所以由 root 讀取後以 radio 身分執行：
 sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; cd /opt/radio-timeline; runuser -u radio -- env DATABASE_URL="$DATABASE_URL" IMPORT_ROOTS="$IMPORT_ROOTS" STORAGE_ROOT="$STORAGE_ROOT" HF_HOME="$HF_HOME" .venv/bin/python -m worker import-once'
+# 立刻清一輪過期音訊（每天 03:00 台北時間也會由 radio-worker 自動跑）：
+sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; cd /opt/radio-timeline; runuser -u radio -- env DATABASE_URL="$DATABASE_URL" STORAGE_ROOT="$STORAGE_ROOT" .venv/bin/python -m worker purge-once'
 # retry 同理：python -m worker retry <transcription_id> [--force]
-journalctl -u radio-worker -f
+curl -s localhost/api/health
+journalctl -u radio-api -u radio-worker -u radio-web -f
 ```
+
+`radio-api`、`radio-worker`、`radio-web` 的標準輸出都進 journald。磁碟 ≥ 85% 時 worker 每 10 分鐘寫一筆 warn。
 
 ### 磁碟估算
 14 天保留約 70GB，正式環境建議預留 150GB 以上。目前測試 VM 只有 47GB／3.8GB RAM，僅供功能測試。
+
+## 尚未決定（不要當成已完成）
+
+1. 管理頁的「重新轉錄／重試」在正式環境不會出現按鈕。公開錄音與逐字稿 API 沒有轉錄 id，也沒有失敗列表。要補一隻只讀 API 才能在 `/admin` 對真實失敗項目重試。這次沒有加。
+2. 【示範】通聯和真正清除的音訊都是 `audio_present=false`。前台因此同時顯示「此筆無錄音可播放」與「音訊已過期」，氣泡都是虛線。規格要兩種不同提示，但沒有第二個欄位可分。這次沒有加欄位，也沒有用預覽文字去猜。
+
+## A 版驗收表（TK-42）
+
+範圍是 T-001–T-032、T-036–T-045。T-033、T-034 屬後續打包／備份，不在本次。T-035 依產品決定取消。下表是 2026-11-10 在本開發環境重跑的結果，不是產品 VM 重開機紀錄。
+
+本次指令：
+
+```bash
+uv run ruff check .                          # All checks passed
+uv run pytest -q                             # 190 passed, 1 skipped（RT_SAMPLE_MP3 未設定，不屬於任一 T-xxx）
+cd web && npm run lint && npx tsc --noEmit && npm run build
+BASE=http://127.0.0.1:3100 node tests/e2e/<script>.mjs
+```
+
+| ID | 預期 | 結果 | 怎麼驗 |
+|---|---|---|---|
+| T-001 | 未登入可開首頁 | 通過 | `river_visual_smoke.mjs` 不帶帳密打開 `/` |
+| T-002 | 初次載入最近 6 小時 | 通過 | `pytest api/tests/test_public_recordings.py::test_default_window_is_6h`；`filter_t006.mjs` 的「最近 6 小時」 |
+| T-003 | 多頻道泳道依 sort_order | 通過 | `lanes_t003.mjs`（泳道高 100、氣泡高 26） |
+| T-004 | 密集合併；放大後展開 | 通過 | `groups_t004.mjs`（合併與清單）；`zoom_t005.mjs`（放大後展開） |
+| T-005 | 選區間／日期只留該範圍 | 通過 | `zoom_t005.mjs`（Shift＋拖曳）；`filter_t006.mjs`（日期） |
+| T-006 | 只顯示選取的頻道 | 通過 | `filter_t006.mjs` |
+| T-007 | 沒有搜尋 | 通過 | `filter_t006.mjs` |
+| T-008 | 未完成顯示轉錄中、無逐字稿 | 通過 | `pytest api/tests/test_public_recordings.py::test_unfinished_has_transcription_false`；前台氣泡對 `has_transcription=false` 顯示「轉錄中」 |
+| T-009 | 轉錄完成後輪詢出現 | 通過 | `poll_t009.mjs` |
+| T-010 | 整段播放、點句不跳、播放中高亮 | 未執行 | `play_through_nginx.mjs` 需要 VM 上的 `REC_ID`，結束碼 2。本環境沒有那筆錄音 |
+| T-011 | 410、文字可讀、提示過期 | 通過 | `expired_t011.mjs`；API：`api/tests/test_audio.py::test_404_and_410` |
+| T-012 | 無下載入口；Content-Disposition inline | 通過 | `pytest api/tests/test_audio.py::test_full_200_headers`；`expired_t011.mjs` 檢查 `controlsList` 含 `nodownload` |
+| T-013 | 新 MP3 下一輪匯入 | 通過 | `worker/tests/test_job.py::test_T013_new_file_next_round`、`worker/tests/test_ingest.py::test_T013_single_import`、`api/tests/test_admin_import_jobs.py::test_T013_manual_trigger_imports_new_mp3` |
+| T-014 | 同檔重掃 skip | 通過 | `worker/tests/test_job.py::test_T014_rescan_skip`、`worker/tests/test_dedupe.py::test_T014_rescan_same_file_skip` |
+| T-015 | 同內容不同路徑只更新路徑 | 通過 | `worker/tests/test_dedupe.py::test_T015_same_content_new_path_updates_source_path` |
+| T-016 | 寫入中（<60 秒）本輪跳過 | 通過 | `worker/tests/test_scanner.py::test_T016_recent_mtime_skipped_this_round` |
+| T-017 | 未知頻道記 UNKNOWN_CHANNEL | 通過 | `worker/tests/test_scanner.py::test_T017_unknown_channel` |
+| T-018 | 損壞 MP3 為 INVALID_AUDIO | 通過 | `worker/tests/test_ingest.py::test_T018_corrupt_mp3` |
+| T-019 | 失敗 1 次 → retry_wait，1 分鐘後 | 通過 | `worker/tests/test_retry.py::test_T019_T020_retry_schedule` |
+| T-020 | 連續失敗 3 次 → failed | 通過 | 同上 |
+| T-021 | 手動重試 failed → pending、audit | 通過 | `api/tests/test_admin_transcriptions.py::test_T021_retry_failed_resets_and_writes_audit`；`admin_ui.mjs`（mock 帶轉錄 id，雙重確認） |
+| T-022 | processing 中重試 409 | 通過 | `test_T022_processing_retry_409`；`admin_ui.mjs` |
+| T-023 | 改句子、重組全文、edited_at、audit、無歷程 | 通過 | `test_T023_edit_segment_rebuilds_full_text_without_history`；`admin_ui.mjs` |
+| T-024 | 空字串 400 | 通過 | `test_T024_empty_segment_text_400`；`admin_ui.mjs` |
+| T-025 | 頻道 CRUD 與重複 key 409 | 通過 | `api/tests/test_admin_channels.py::test_crud_writes_audit_and_duplicate_key_409`；`admin_ui.mjs` |
+| T-026 | 有錄音不可刪，409 | 通過 | `test_delete_channel_with_recordings_409`；`admin_ui.mjs` |
+| T-027 | 保留天數 0／366／"a" → 400 | 通過 | `api/tests/test_admin_retention.py::test_T027_invalid_retention_400`；`admin_ui.mjs` |
+| T-028 | 14→7 後清超過 7 天的音訊，逐字稿留著 | 通過 | `worker/tests/test_purge.py::test_T028_retention_7_purges_older_audio_keeps_transcript`；管理頁提示見 `admin_ui.mjs` |
+| T-029 | 清單外 IP 存取 /admin → 403 | 通過（設定）／腳本未跑 | `api/tests/test_admin_access_files.py` 產生 allow／deny。`deploy/nginx/check_admin_access.sh` 需要 nginx，本環境沒有，未跑。畫面文案見 `admin_ui.mjs`（mock，不是真實公網） |
+| T-030 | 清單內未驗證 → 401 | 通過（API 與畫面）／Nginx 腳本未跑 | `api/tests/test_admin_actor.py`（沒有 `X-Remote-User` → 401「未驗證」）；`admin_ui.mjs`。同上，臨時 Nginx 未跑 |
+| T-031 | audit 依 action 篩選並分頁 | 通過 | `api/tests/test_audit_logs.py::test_list_filters_by_action_and_paginates`；`admin_ui.mjs` |
+| T-032 | health：ok／≥85% warn／DB 斷 503 | 通過 | `api/tests/test_health.py`；每 10 分鐘 warn log 見 `worker/tests/test_monitor.py` |
+| T-033 | backup → restore | N.A. | 後續 M7，不在 A 版本次範圍 |
+| T-034 | upgrade 腳本先備份 | N.A. | 後續 M7，不在 A 版本次範圍 |
+| T-035 | 手機 375px | N.A. | 產品決定取消（F-019／TK-31，2026-11-06），不算失敗 |
+| T-036 | 檔名時間轉 UTC | 通過 | `worker/tests/test_parser.py::test_T036_parse_taipei_to_utc` |
+| T-037 | `.part`／`.tmp` 忽略，改名後下輪匯入 | 通過 | `worker/tests/test_scanner.py::test_T037_part_tmp_other_ext_ignored_without_error`、`worker/tests/test_job.py::test_T037_part_renamed_next_round` |
+| T-038 | 壞檔名 BAD_FILENAME | 通過 | `worker/tests/test_parser.py::test_T038_bad_filename` |
+| T-039 | 壞時間 INVALID_TIMESTAMP | 通過 | `worker/tests/test_parser.py::test_T039_invalid_timestamp` |
+| T-040 | 目錄日期不符仍依檔名匯入 | 通過 | `test_T040_R01_dir_date_mismatch_is_warning_only`、`worker/tests/test_job.py::test_T040_dir_mismatch_still_succeeded` |
+| T-041 | 未知頻道稍後新增，下輪匯入 | 通過 | `worker/tests/test_scanner.py::test_T041_then_channel_added_next_round`、`api/tests/test_admin_channels.py::test_T041_create_then_next_scan_imports` |
+| T-042 | 大寫代號對到小寫 channel_key | 通過 | `worker/tests/test_parser.py::test_T042_uppercase_key_lowered` |
+| T-043 | 同頻道同時段不同內容不匯入 | 通過 | `worker/tests/test_dedupe.py::test_T043_R02_same_slot_different_content` |
+| T-044 | 預設保留天數 14 | 通過 | `api/tests/test_admin_retention.py::test_T044_default_retention_is_14` |
+| T-045 | VM 重開後服務自啟、health 200 | 未執行 | 此環境不是產品 VM，沒有 `sudo reboot`。三個 unit 都是 `WantedBy=multi-user.target`，`install.sh` 會 `systemctl enable` |
+
+沒有本次執行中失敗的案例。未執行的是 T-010（要 VM 錄音）、T-045（要重開產品 VM），以及 T-029／T-030 的臨時 Nginx 腳本（本環境沒有 nginx）。
