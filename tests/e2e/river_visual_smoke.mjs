@@ -50,10 +50,11 @@ if (n < 4) fails.push("bubbles " + n);
 for (let i = 0; i < n; i++) {
   const box = await bubbles.nth(i).boundingBox();
   if (!box || box.width < 180) fails.push("thin bubble " + i + " w=" + box?.width);
+  if (box && (box.height < 24 || box.height > 28)) fails.push("bubble height " + i + " h=" + box.height);
 }
-// 河道收窄：每泳道 ≤150px、河道區塊不撐滿視窗
+// 泳道再縮 1/4，約 100px（舊約 134px）；河道區塊不撐滿視窗
 const laneHs = await p.locator('[data-testid="lane"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
-if (laneHs.some((h) => h > 150)) fails.push("lane too tall " + laneHs);
+if (laneHs.some((h) => Math.abs(h - 100) > 2)) fails.push("lane height " + laneHs);
 const slot = await p.locator("section.river-slot").boundingBox();
 const shell = await p.locator('[data-testid="river-shell"]').boundingBox();
 if (!slot || slot.height > 960 * 0.85) fails.push("river slot fills screen h=" + slot?.height);

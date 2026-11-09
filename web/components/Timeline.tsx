@@ -22,12 +22,15 @@ export type TimelineProps = {
 };
 
 const LABEL_W = 118;
-/** Bruce 2026-11-06（t35u）：河道上下收窄以減少誤觸；3 條錯位軌道保留。 */
-const TRACK_H = 42;
+/**
+ * Bruce 2026-11-09：泳道再縮 1/4（134→100）以減少誤觸。
+ * 3 條錯位軌道保留。lane = LANE_PAD_Y×2 + TRACK_COUNT×TRACK_H。
+ */
+const TRACK_H = 32;
 const TRACK_COUNT = 3;
-const LANE_PAD_Y = 4;
-/** 氣泡卡片高度（單行：膠囊＋預覽文字），需小於 TRACK_H。 */
-const BUBBLE_H = 34;
+const LANE_PAD_Y = 2;
+/** 氣泡卡片高度（單行：色塊＋預覽文字），需小於 TRACK_H。 */
+const BUBBLE_H = 26;
 const AXIS_H = 30;
 const PLOT_MIN_W = 900;
 
