@@ -270,9 +270,14 @@ export default function Home() {
             onSegmentsLoaded={onSegmentsLoaded}
           />
           {selected?.has_transcription && !selected.audio_present && (
-            <p className="meta no-audio-note" data-testid="no-audio-note">
-              此筆無錄音可播放（示範文字或音訊已過期），僅顯示逐字稿。
-            </p>
+            <>
+              <p className="meta audio-expired" data-testid="audio-expired">
+                音訊已過期
+              </p>
+              <p className="meta no-audio-note" data-testid="no-audio-note">
+                此筆無錄音可播放（示範文字或音訊已過期），僅顯示逐字稿。
+              </p>
+            </>
           )}
           {selected?.has_transcription && selected.audio_present && (
             <Player

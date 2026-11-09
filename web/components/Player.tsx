@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
 } from "react";
 import { audioUrl, type Segment } from "../lib/api";
 
@@ -30,6 +31,7 @@ export default function Player({
   const segmentsRef = useRef(segments);
   const onActiveChangeRef = useRef(onActiveChange);
   const activeRef = useRef<string | null>(activeSegmentId);
+  const [expired, setExpired] = useState(false);
 
   useEffect(() => {
     segmentsRef.current = segments;
@@ -63,10 +65,26 @@ export default function Player({
     }
   }, []);
 
+  // 先確認音訊是否已清除（410）。過期則不掛上 audio，句子仍由卡片顯示。
+  useEffect(() => {
+    let cancelled = false;
+    setExpired(false);
+    void fetch(audioUrl(recordingId), { method: "HEAD" })
+      .then((res) => {
+        if (!cancelled && res.status === 410) setExpired(true);
+      })
+      .catch(() => {
+        /* 網路失敗仍交給 audio 元件 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [recordingId]);
+
   // 切換錄音時載入音源，不自動播放
   useEffect(() => {
     const a = audioRef.current;
-    if (!a) return;
+    if (!a || expired) return;
     a.pause();
     try {
       a.currentTime = 0;
@@ -78,7 +96,7 @@ export default function Player({
     a.load();
     activeRef.current = null;
     onActiveChangeRef.current(null);
-  }, [recordingId]);
+  }, [recordingId, expired]);
 
   useEffect(() => {
     const a = audioRef.current;
@@ -100,7 +118,15 @@ export default function Player({
       a.removeEventListener("seeked", onSeeked);
       a.removeEventListener("ended", onEnded);
     };
-  }, [syncHighlight]);
+  }, [syncHighlight, expired, recordingId]);
+
+  if (expired) {
+    return (
+      <p className="meta audio-expired" data-testid="audio-expired">
+        音訊已過期
+      </p>
+    );
+  }
 
   return (
     <div className="player" data-testid="player">
