@@ -83,6 +83,26 @@ def test_T027_invalid_retention_400(client, db_session):
     assert _audits(db_session) == []
 
 
+def test_get_missing_row_does_not_insert(client, db_session):
+    db_session.delete(db_session.get(Setting, KEY))
+    db_session.flush()
+    r = client.get("/api/admin/settings/retention", headers=AUTH)
+    assert r.status_code == 200
+    assert r.json() == {
+        "retention_days": 14, "min": 1, "max": 365, "updated_at": None, "updated_by": None,
+    }
+    assert db_session.get(Setting, KEY) is None
+    assert _audits(db_session) == []
+
+    created = client.put(
+        "/api/admin/settings/retention", headers=AUTH, json={"retention_days": 30},
+    )
+    assert created.status_code == 200
+    assert created.json()["retention_days"] == 30
+    assert db_session.get(Setting, KEY).value == 30
+    assert _audits(db_session)[0].summary == {"from": 14, "to": 30}
+
+
 def test_unauthenticated_401(client):
     missing = client.get("/api/admin/settings/retention")
     assert missing.status_code == 401
