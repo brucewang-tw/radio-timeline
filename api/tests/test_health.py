@@ -1,22 +1,53 @@
-"""TK-04（app/health 部分）：200／DB 斷線 503／統一錯誤格式。"""
+"""T-032：health 正常 ok；磁碟 ≥85% warn；DB 斷 503。"""
+import re
+from datetime import UTC, datetime, timedelta
+
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, delete
 from sqlalchemy.orm import Session
 
 from api.app.db import get_session
 from api.app.main import app
+from api.app.models import ImportJob, Transcription, TranscriptionSegment
+from api.tests.factory import channel, recording
+
+TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
 
-def test_health_ok(client):
+def test_T032_ok_queue_and_last_import(client, db_session, monkeypatch):
+    monkeypatch.setattr("api.app.routes.health.disk_used_pct", lambda: 42.1)
+    db_session.execute(delete(TranscriptionSegment))
+    db_session.execute(delete(Transcription))
+    ch = channel(db_session, key="hlt")
+    recording(db_session, ch, ago=timedelta(hours=3), status="pending")
+    recording(db_session, ch, ago=timedelta(hours=2), status="failed")
+    recording(db_session, ch, ago=timedelta(hours=1), status="completed", text="完成的不計入 queue")
+    db_session.add(ImportJob(
+        trigger="schedule", status="succeeded", scan_roots=["/audio"],
+        started_at=datetime(2099, 1, 1, 0, 0, tzinfo=UTC),
+        finished_at=datetime(2099, 1, 1, 0, 5, 30, 123000, tzinfo=UTC),
+    ))
+    db_session.flush()
     r = client.get("/api/health")
     assert r.status_code == 200
-    b = r.json()
-    assert b["db"] == "ok" and b["status"] in ("ok", "warn")
-    assert set(b["queue"]) == {"pending", "failed"}
-    assert "last_import_at" in b and "disk_used_pct" in b
+    body = r.json()
+    assert body["status"] == "ok" and body["db"] == "ok"
+    assert body["disk_used_pct"] == 42.1
+    assert body["queue"] == {"pending": 1, "failed": 1}
+    assert body["last_import_at"] == "2099-01-01T00:05:30Z"
+    assert TIME_RE.fullmatch(body["last_import_at"])
 
 
-def test_health_db_down_503():
+def test_T032_disk_at_least_85_warns(client, monkeypatch):
+    monkeypatch.setattr("api.app.routes.health.disk_used_pct", lambda: 85.0)
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    assert r.json()["status"] == "warn" and r.json()["db"] == "ok"
+    assert r.json()["disk_used_pct"] == 85.0
+
+
+def test_health_db_down_503(monkeypatch):
+    monkeypatch.setattr("api.app.routes.health.disk_used_pct", lambda: 42.1)
     eng = create_engine("postgresql+psycopg://x:y@127.0.0.1:1/none",
                         connect_args={"connect_timeout": 1})
 
@@ -29,7 +60,10 @@ def test_health_db_down_503():
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 503
-    assert r.json()["status"] == "error" and r.json()["db"] == "error"
+    body = r.json()
+    assert body["status"] == "error" and body["db"] == "error"
+    assert body["disk_used_pct"] == 42.1
+    assert body["queue"] is None and body["last_import_at"] is None
 
 
 def test_unknown_route_unified_error():

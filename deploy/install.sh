@@ -78,7 +78,9 @@ ln -sf /etc/nginx/sites-available/radio-timeline.conf /etc/nginx/sites-enabled/r
 rm -f /etc/nginx/sites-enabled/default
 nginx -t
 systemctl daemon-reload
-# radio-worker 每日 03:00（Asia/Taipei）清過期音訊，不另建 systemd timer。重跑本腳本只會 daemon-reload 並重啟。
+# radio-worker 每日 03:00（Asia/Taipei）清過期音訊，並每 10 分鐘在磁碟 ≥ 85% 時寫 warn。
+# 三個服務的 stdout/stderr 進 journald（unit 的 StandardOutput=journal）。不另建 timer、不接外部告警。
+# 重跑本腳本只會 daemon-reload 並重啟。
 systemctl enable radio-api radio-worker radio-web nginx
 systemctl restart radio-api radio-worker radio-web
 systemctl reload nginx || systemctl restart nginx

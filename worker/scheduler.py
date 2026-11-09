@@ -1,4 +1,4 @@
-"""APScheduler：每 5 分鐘匯入（Spec 9）；轉錄每 10 秒；每日 03:00（Asia/Taipei）清音訊（TK-39）。"""
+"""APScheduler：每 5 分鐘匯入；轉錄每 10 秒；每日 03:00 清音訊；每 10 分鐘查磁碟（TK-41）。"""
 
 import logging
 from datetime import UTC, datetime
@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from worker.config import WorkerSettings
 from worker.importer.job import run_import_job
 from worker.lifecycle.purge import purge_expired_audio
+from worker.monitor import check_disk
 
 log = logging.getLogger("radio_timeline.worker")
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -65,4 +66,6 @@ def build_scheduler(cfg: WorkerSettings) -> BlockingScheduler:
     sched.add_job(purge_tick, "cron", hour=3, minute=0, timezone=TAIPEI,
                   args=[factory, cfg], id="purge", max_instances=1, coalesce=True,
                   misfire_grace_time=6 * 3600)
+    sched.add_job(check_disk, "interval", minutes=10, id="disk",
+                  max_instances=1, coalesce=True)
     return sched

@@ -35,7 +35,7 @@ uv run python deploy/seed_demo.py      # DEMO 示範文字通聯（無音訊、a
 ## 轉錄 worker 與手動重試（TK-13～TK-15）
 
 ```bash
-uv run python -m worker run              # 常駐：匯入每 5 分、轉錄每 10 秒、每天 03:00（台北）清音訊
+uv run python -m worker run              # 常駐：匯入每 5 分、轉錄每 10 秒、每天 03:00（台北）清音訊、每 10 分鐘查磁碟
 uv run python -m worker transcribe-once  # 手動跑一輪轉錄（TRANSCRIBE_CONCURRENCY 預設 1）
 uv run python -m worker retry <transcription_id>          # failed → pending，retry_count 歸零
 uv run python -m worker retry <transcription_id> --force  # completed 重新轉錄（會覆寫結果）
@@ -69,6 +69,7 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 - 音訊清除（TK-39）：`radio-worker` 每天 03:00（Asia/Taipei）刪除 `started_at` 早於現在減保留天數、且 `audio_present` 的內部音訊，設 `audio_present=false`、`audio_purged_at`，逐字稿與匯入目錄原檔保留。每輪一筆 `recording.audio_purged`（actor=`system`）。手動：`python -m worker purge-once`。
 - 匯入紀錄（TK-37）：`GET /api/admin/import-jobs?page=1&page_size=50`（`page_size` ≤ 200）。`POST /api/admin/import-jobs` 以 `IMPORT_ROOTS` 手動跑一輪（202）；已有 `running` 回 409。成功觸發寫 `import.manual_trigger`。
 - 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。公開河道頁不變。
+- 監控（TK-41）：`GET /api/health` 回 `db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`。磁碟 ≥ 85% 時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘再查一次磁碟，達門檻寫 warn 到 journald（`journalctl -u radio-api -u radio-worker -u radio-web`）。沒有接 email／LINE 等外部告警。
 
 ### 手動更新
 
