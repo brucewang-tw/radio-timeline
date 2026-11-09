@@ -1,0 +1,145 @@
+.admin-shell {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 100vh;
+  min-width: 960px;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+.admin-nav {
+  padding: 1.25rem 1rem;
+  background: #020617;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.admin-nav h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.15rem;
+}
+
+.admin-nav .actor {
+  margin: 0 0 1.25rem;
+  color: #94a3b8;
+  font-size: 0.85rem;
+}
+
+.admin-nav a {
+  display: block;
+  margin: 0.2rem 0;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  color: #e2e8f0;
+  text-decoration: none;
+}
+
+.admin-nav a[aria-current="page"] {
+  background: #1e293b;
+  color: #fff;
+}
+
+.admin-main {
+  padding: 1.5rem 2rem 3rem;
+}
+
+.admin-main h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.35rem;
+}
+
+.admin-note,
+.admin-error,
+.admin-ok {
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 6px;
+}
+
+.admin-note {
+  background: #1e293b;
+  color: #fde68a;
+}
+
+.admin-error {
+  background: #3f1d24;
+  color: #fecdd3;
+}
+
+.admin-ok {
+  background: #052e16;
+  color: #bbf7d0;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 1.25rem;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-form,
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.8rem;
+  align-items: flex-end;
+  margin-bottom: 1rem;
+}
+
+.admin-form label,
+.admin-toolbar label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
+.admin-shell input,
+.admin-shell select,
+.admin-shell textarea,
+.admin-shell button {
+  font: inherit;
+  color: #0f172a;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.admin-shell textarea {
+  min-width: 16rem;
+  min-height: 2.6rem;
+}
+
+.admin-shell button {
+  cursor: pointer;
+  background: #e2e8f0;
+}
+
+.admin-shell button.danger {
+  background: #fecaca;
+}
+
+.admin-pager {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.admin-gate {
+  min-width: 960px;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #0f172a;
+  color: #fecdd3;
+  font-size: 1.4rem;
+}

@@ -1,0 +1,201 @@
+/** 管理 API client（同源 /api/admin，由 Next rewrite 轉到 FastAPI）。不新增端點。 */
+
+export class AdminApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "AdminApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export type AdminChannel = {
+  id: string;
+  channel_key: string;
+  name: string;
+  frequency_mhz: number | null;
+  description: string | null;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Retention = {
+  retention_days: number;
+  min: number;
+  max: number;
+  updated_at: string | null;
+  updated_by: string | null;
+};
+
+export type ImportJob = {
+  id: string;
+  trigger: string;
+  status: string;
+  scan_roots: string[];
+  started_at: string | null;
+  finished_at: string | null;
+  files_seen: number;
+  files_imported: number;
+  files_skipped: number;
+  files_failed: number;
+  errors: { path?: string; reason?: string; message?: string }[];
+};
+
+export type ImportJobPage = {
+  items: ImportJob[];
+  page: number;
+  page_size: number;
+  total: number;
+};
+
+export type AuditItem = {
+  id: number;
+  occurred_at: string;
+  actor: string;
+  action: string;
+  target_type: string;
+  target_id: string | null;
+  summary: Record<string, unknown>;
+  source_ip: string | null;
+};
+
+export type AuditPage = {
+  items: AuditItem[];
+  page: number;
+  page_size: number;
+  total: number;
+};
+
+export const AUDIT_ACTIONS: { value: string; label: string }[] = [
+  { value: "", label: "全部動作" },
+  { value: "channel.create", label: "建立頻道" },
+  { value: "channel.update", label: "修改頻道" },
+  { value: "channel.delete", label: "刪除頻道" },
+  { value: "settings.retention.update", label: "修改保留天數" },
+  { value: "transcription.edit", label: "修改逐字稿" },
+  { value: "transcription.retry", label: "手動重試轉錄" },
+  { value: "import.manual_trigger", label: "手動匯入" },
+  { value: "recording.audio_purged", label: "清除音訊" },
+];
+
+async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    cache: "no-store",
+    headers: { Accept: "application/json", ...(init?.headers ?? {}) },
+  });
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  const body = text ? (JSON.parse(text) as { error?: { code?: string; message?: string } }) : {};
+  if (!res.ok) {
+    throw new AdminApiError(
+      res.status,
+      body.error?.code ?? "",
+      body.error?.message ?? `HTTP ${res.status}`,
+    );
+  }
+  return body as T;
+}
+
+function jsonInit(method: string, body?: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  };
+}
+
+export function fetchWhoami(): Promise<{ actor: string }> {
+  return adminFetch("/api/admin/whoami");
+}
+
+export function fetchAdminChannels(): Promise<{ items: AdminChannel[] }> {
+  return adminFetch("/api/admin/channels");
+}
+
+export function createChannel(body: {
+  channel_key: string;
+  name: string;
+  frequency_mhz: number | null;
+  description: string | null;
+  sort_order: number;
+  is_active: boolean;
+}): Promise<AdminChannel> {
+  return adminFetch("/api/admin/channels", jsonInit("POST", body));
+}
+
+export function updateChannel(
+  id: string,
+  body: Partial<{
+    channel_key: string;
+    name: string;
+    frequency_mhz: number | null;
+    description: string | null;
+    sort_order: number;
+    is_active: boolean;
+  }>,
+): Promise<AdminChannel> {
+  return adminFetch(`/api/admin/channels/${id}`, jsonInit("PATCH", body));
+}
+
+export function deleteChannel(id: string): Promise<void> {
+  return adminFetch(`/api/admin/channels/${id}`, { method: "DELETE" });
+}
+
+export function fetchRetention(): Promise<Retention> {
+  return adminFetch("/api/admin/settings/retention");
+}
+
+export function saveRetention(retentionDays: number | string): Promise<Retention> {
+  return adminFetch(
+    "/api/admin/settings/retention",
+    jsonInit("PUT", { retention_days: retentionDays }),
+  );
+}
+
+export function fetchImportJobs(page = 1, pageSize = 50): Promise<ImportJobPage> {
+  return adminFetch(`/api/admin/import-jobs?page=${page}&page_size=${pageSize}`);
+}
+
+export function triggerImport(): Promise<ImportJob> {
+  return adminFetch("/api/admin/import-jobs", { method: "POST" });
+}
+
+export function fetchAuditLogs(params: {
+  action?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<AuditPage> {
+  const q = new URLSearchParams();
+  if (params.action) q.set("action", params.action);
+  if (params.from) q.set("from", params.from);
+  if (params.to) q.set("to", params.to);
+  q.set("page", String(params.page ?? 1));
+  q.set("page_size", String(params.pageSize ?? 50));
+  return adminFetch(`/api/admin/audit-logs?${q.toString()}`);
+}
+
+export function retryTranscription(id: string): Promise<{
+  id: string;
+  status: string;
+  retry_count: number;
+}> {
+  return adminFetch(`/api/admin/transcriptions/${id}/retry`, { method: "POST" });
+}
+
+export function patchSegment(id: string, text: string): Promise<{
+  id: string;
+  sequence: number;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+}> {
+  return adminFetch(`/api/admin/segments/${id}`, jsonInit("PATCH", { text }));
+}
