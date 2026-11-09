@@ -1,5 +1,5 @@
 [Unit]
-Description=radio-timeline worker (import / transcribe / scheduler)
+Description=radio-timeline worker (import / transcribe / daily 03:00 Asia/Taipei audio purge)
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 
