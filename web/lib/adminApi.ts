@@ -1,4 +1,4 @@
-/** 管理 API client（同源 /api/admin，由 Next rewrite 轉到 FastAPI）。不新增端點。 */
+/** 管理 API client（同源 /api/admin，由 Next rewrite 轉到 FastAPI）。 */
 
 export class AdminApiError extends Error {
   status: number;
@@ -180,6 +180,47 @@ export function fetchAuditLogs(params: {
   q.set("page", String(params.page ?? 1));
   q.set("page_size", String(params.pageSize ?? 50));
   return adminFetch(`/api/admin/audit-logs?${q.toString()}`);
+}
+
+export type AdminTranscription = {
+  id: string;
+  status: string;
+  retry_count: number;
+  last_error: string | null;
+  updated_at: string | null;
+  edited_at: string | null;
+  recording: {
+    id: string;
+    channel_key: string;
+    channel_name: string;
+    started_at: string;
+    duration_ms: number;
+  };
+};
+
+export type AdminTranscriptionPage = {
+  items: AdminTranscription[];
+  page: number;
+  page_size: number;
+  total: number;
+};
+
+export function fetchAdminTranscriptions(params: {
+  status?: string;
+  channelId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<AdminTranscriptionPage> {
+  const q = new URLSearchParams();
+  if (params.status) q.set("status", params.status);
+  if (params.channelId) q.set("channel_id", params.channelId);
+  if (params.from) q.set("from", params.from);
+  if (params.to) q.set("to", params.to);
+  q.set("page", String(params.page ?? 1));
+  q.set("page_size", String(params.pageSize ?? 50));
+  return adminFetch(`/api/admin/transcriptions?${q.toString()}`);
 }
 
 export function retryTranscription(id: string): Promise<{

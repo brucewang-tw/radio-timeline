@@ -64,11 +64,11 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 - Nginx 把 `$remote_user` 轉成 `X-Remote-User`。API 的 `require_actor` 讀這個標頭（沒有或空白 → 401 `UNAUTHORIZED`）。沒有應用層帳號表。
 - 骨架：`GET /api/admin/whoami` → `{"actor":"<使用者>"}`。`GET /api/admin/audit-logs`（TK-33）可依 `from`／`to`／`action` 查操作紀錄並分頁（`page_size` ≤ 200）。寫入用 `api.app.audit.write_audit`，summary 只存前後值。
 - 頻道（TK-34）：`GET /api/admin/channels` 含停用頻道；`POST`、`GET`／`PATCH`／`DELETE /api/admin/channels/{id}`。`channel_key` 存小寫，重複回 409；已有錄音時刪除回 409（請改停用）。成功的新增、修改、刪除各寫一筆 audit。公開 `GET /api/channels` 仍只回啟用頻道。新增或重新啟用後，下一輪匯入會收下先前 `UNKNOWN_CHANNEL`／`CHANNEL_INACTIVE` 的檔案（沿用既有掃描，不改匯入模組）。
-- 轉錄（TK-35）：`POST /api/admin/transcriptions/{id}/retry`（`processing` 回 409；其餘重置為 pending、`retry_count` 歸零）。`PATCH /api/admin/segments/{id}` 改句子並以換行重組 `full_text`，空字串回 400，時間戳不可改。`PATCH /api/admin/transcriptions/{id}` 只在沒有句子時改全文，否則 409。兩者寫 audit，summary 不存逐字稿全文，也不留歷程表。
+- 轉錄（TK-35）：`GET /api/admin/transcriptions` 只讀列表（可依 `status`、`channel_id`、錄音 `started_at` 的 `from`／`to` 篩選，`page_size` ≤ 200，新的在前；不寫 audit）。`status` 只接受 `pending`、`processing`、`completed`、`failed`。`POST /api/admin/transcriptions/{id}/retry`（`processing` 回 409；其餘重置為 pending、`retry_count` 歸零）。`PATCH /api/admin/segments/{id}` 改句子並以換行重組 `full_text`，空字串回 400，時間戳不可改。`PATCH /api/admin/transcriptions/{id}` 只在沒有句子時改全文，否則 409。重試與修改寫 audit，summary 不存逐字稿全文，也不留歷程表。管理頁 `/admin/transcriptions` 預設列出失敗項目，重試與改句子用這份列表的 id。
 - 保留天數（TK-36）：`GET`／`PUT /api/admin/settings/retention`。整數 1–365，預設 14（`settings.audio_retention_days`）。成功的 PUT 寫 `settings.retention.update`，summary 為 `{"from", "to"}`。
 - 音訊清除（TK-39）：`radio-worker` 每天 03:00（Asia/Taipei）刪除 `started_at` 早於現在減保留天數、且 `audio_present` 的內部音訊，設 `audio_present=false`、`audio_purged_at`，逐字稿與匯入目錄原檔保留。每輪一筆 `recording.audio_purged`（actor=`system`）。手動：`python -m worker purge-once`。
 - 匯入紀錄（TK-37）：`GET /api/admin/import-jobs?page=1&page_size=50`（`page_size` ≤ 200）。`POST /api/admin/import-jobs` 以 `IMPORT_ROOTS` 手動跑一輪（202）；已有 `running` 回 409。成功觸發寫 `import.manual_trigger`。
-- 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。公開河道頁不變。
+- 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。轉錄頁改句子時仍讀公開的逐字稿內容。公開河道頁不變。
 - 監控（TK-41）：`GET /api/health` 回 `db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`。磁碟 ≥ 85% 時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘再查一次磁碟，達門檻寫 warn 到 journald（`journalctl -u radio-api -u radio-worker -u radio-web`）。沒有接 email／LINE 等外部告警。
 
 ### 手動更新
@@ -102,7 +102,7 @@ journalctl -u radio-api -u radio-worker -u radio-web -f
 
 ## 尚未決定（不要當成已完成）
 
-1. 管理頁的「重新轉錄／重試」在正式環境不會出現按鈕。公開錄音與逐字稿 API 沒有轉錄 id，也沒有失敗列表。要補一隻只讀 API 才能在 `/admin` 對真實失敗項目重試。這次沒有加。
+1. 管理頁重試失敗轉錄：已完成。`GET /api/admin/transcriptions` 提供只讀列表，`/admin/transcriptions` 預設篩選失敗，重試與改句子使用列表裡的 id。
 2. 【示範】通聯和真正清除的音訊都是 `audio_present=false`。前台因此同時顯示「此筆無錄音可播放」與「音訊已過期」，氣泡都是虛線。規格要兩種不同提示，但沒有第二個欄位可分。這次沒有加欄位，也沒有用預覽文字去猜。
 
 ## A 版驗收表（TK-42）
@@ -140,7 +140,7 @@ BASE=http://127.0.0.1:3100 node tests/e2e/<script>.mjs
 | T-018 | 損壞 MP3 為 INVALID_AUDIO | 通過 | `worker/tests/test_ingest.py::test_T018_corrupt_mp3` |
 | T-019 | 失敗 1 次 → retry_wait，1 分鐘後 | 通過 | `worker/tests/test_retry.py::test_T019_T020_retry_schedule` |
 | T-020 | 連續失敗 3 次 → failed | 通過 | 同上 |
-| T-021 | 手動重試 failed → pending、audit | 通過 | `api/tests/test_admin_transcriptions.py::test_T021_retry_failed_resets_and_writes_audit`；`admin_ui.mjs`（mock 帶轉錄 id，雙重確認） |
+| T-021 | 手動重試 failed → pending、audit | 通過 | `api/tests/test_admin_transcriptions.py::test_T021_retry_failed_resets_and_writes_audit`；`admin_ui.mjs`（列表預設失敗，單擊重試；已完成仍雙重確認） |
 | T-022 | processing 中重試 409 | 通過 | `test_T022_processing_retry_409`；`admin_ui.mjs` |
 | T-023 | 改句子、重組全文、edited_at、audit、無歷程 | 通過 | `test_T023_edit_segment_rebuilds_full_text_without_history`；`admin_ui.mjs` |
 | T-024 | 空字串 400 | 通過 | `test_T024_empty_segment_text_400`；`admin_ui.mjs` |

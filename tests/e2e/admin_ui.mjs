@@ -6,8 +6,10 @@ import { chromium } from "playwright";
 const B = process.env.BASE ?? "http://127.0.0.1:3100";
 const REC = "11111111-1111-4111-8111-111111111111";
 const REC2 = "22222222-2222-4222-8222-222222222222";
+const RECF = "66666666-6666-4666-8666-666666666666";
 const TX = "33333333-3333-4333-8333-333333333333";
 const TX2 = "44444444-4444-4444-8444-444444444444";
+const TXF = "55555555-5555-4555-8555-555555555555";
 const fails = [];
 
 const channels = [
@@ -150,11 +152,75 @@ await p.route("**/api/admin/audit-logs**", (r) => {
     json: { items: filtered.slice(start, start + pageSize), page, page_size: pageSize, total: filtered.length },
   });
 });
+const adminTranscriptions = [
+  {
+    id: TXF,
+    status: "failed",
+    retry_count: 3,
+    last_error: "引擎失敗",
+    updated_at: "2026-11-04T02:00:00Z",
+    edited_at: null,
+    recording: {
+      id: RECF,
+      channel_key: "hasrec",
+      channel_name: "有錄音",
+      started_at: "2026-11-04T02:30:00Z",
+      duration_ms: 20000,
+    },
+  },
+  {
+    id: TX,
+    status: "completed",
+    retry_count: 0,
+    last_error: null,
+    updated_at: "2026-11-04T01:40:00Z",
+    edited_at: null,
+    recording: {
+      id: REC,
+      channel_key: "hasrec",
+      channel_name: "有錄音",
+      started_at: "2026-11-04T01:30:00Z",
+      duration_ms: 20000,
+    },
+  },
+  {
+    id: TX2,
+    status: "processing",
+    retry_count: 1,
+    last_error: null,
+    updated_at: "2026-11-04T02:40:00Z",
+    edited_at: null,
+    recording: {
+      id: REC2,
+      channel_key: "hasrec",
+      channel_name: "有錄音",
+      started_at: "2026-11-04T03:30:00Z",
+      duration_ms: 20000,
+    },
+  },
+];
 await p.route("**/api/admin/transcriptions/*/retry", async (r) => {
   retryCalls += 1;
   const id = r.request().url().split("/").slice(-2)[0];
   if (id === TX2) return r.fulfill(err(409, "轉錄處理中，不可重試", "CONFLICT"));
   return r.fulfill({ status: 202, json: { id, status: "pending", retry_count: 0 } });
+});
+await p.route("**/api/admin/transcriptions**", async (r) => {
+  const url = new URL(r.request().url());
+  if (r.request().method() !== "GET" || url.pathname.includes("/retry")) return r.fallback();
+  const status = url.searchParams.get("status");
+  const page = Number(url.searchParams.get("page") ?? "1");
+  const pageSize = Number(url.searchParams.get("page_size") ?? "50");
+  const filtered = adminTranscriptions.filter((row) => !status || row.status === status);
+  const start = (page - 1) * pageSize;
+  return r.fulfill({
+    json: {
+      items: filtered.slice(start, start + pageSize),
+      page,
+      page_size: pageSize,
+      total: filtered.length,
+    },
+  });
 });
 await p.route("**/api/admin/segments/*", async (r) => {
   const text = r.request().postDataJSON().text;
@@ -265,11 +331,26 @@ try {
   fails.push("retention save");
 }
 
-// T-023 / T-024
+// 轉錄列表預設失敗；重試與改句子都用列表回傳的 id
 await p.locator('[data-testid="nav-transcriptions"]').click();
 await p.waitForSelector('[data-testid="tx-row-0"]');
+if ((await p.locator('[data-testid="tx-status"]').inputValue()) !== "failed") fails.push("status default");
 const txText = await p.locator('[data-testid="tx-table"]').innerText();
-if (txText.includes(REC) || txText.includes(REC2)) fails.push("recording uuid visible");
+for (const secret of [REC, REC2, RECF, TX, TX2, TXF]) {
+  if (txText.includes(secret)) fails.push("uuid visible " + secret);
+}
+if (!txText.includes("失敗") || !txText.includes("引擎失敗")) fails.push("default failed list " + txText);
+if (await p.locator('[data-testid="tx-row-1"]').count()) fails.push("failed filter showed extra rows");
+
+retryCalls = 0;
+await p.locator('[data-testid="tx-retry-0"]').click();
+await p.waitForSelector('[data-testid="tx-ok"]');
+const failedOk = await p.locator('[data-testid="tx-ok"]').innerText();
+if (retryCalls !== 1 || !failedOk.includes("pending") || !failedOk.includes("0")) fails.push("T-021 failed " + failedOk);
+if (await p.locator('[data-testid="retry-confirm-1"]').count()) fails.push("failed asked double confirm");
+
+await p.locator('[data-testid="tx-status"]').selectOption("completed");
+await p.waitForSelector('[data-testid="tx-open-0"]');
 await p.locator('[data-testid="tx-open-0"]').click();
 await p.locator('[data-testid="segment-text-0"]').fill("");
 await p.locator('[data-testid="segment-save-0"]').click();
@@ -280,7 +361,6 @@ await p.waitForSelector('[data-testid="tx-ok"]');
 if ((await p.locator('[data-testid="tx-full-text"]').innerText()) !== "修正後句子") fails.push("T-023 full_text");
 if (!(await p.locator('[data-testid="tx-edited-at"]').innerText()).includes("最後修改")) fails.push("T-023 edited");
 
-// T-021 double confirm, T-022 processing 409
 retryCalls = 0;
 await p.locator('[data-testid="tx-retry-0"]').click();
 await p.locator('[data-testid="retry-next"]').click();
@@ -288,8 +368,11 @@ if (retryCalls !== 0) fails.push("retried before second confirm");
 await p.locator('[data-testid="retry-go"]').click();
 await p.waitForSelector('[data-testid="tx-ok"]');
 const ok = await p.locator('[data-testid="tx-ok"]').innerText();
-if (retryCalls !== 1 || !ok.includes("pending") || !ok.includes("0")) fails.push("T-021 " + ok);
-await p.locator('[data-testid="tx-retry-1"]').click();
+if (retryCalls !== 1 || !ok.includes("pending") || !ok.includes("0")) fails.push("T-021 completed " + ok);
+
+await p.locator('[data-testid="tx-status"]').selectOption("processing");
+await p.waitForSelector('[data-testid="tx-retry-0"]');
+await p.locator('[data-testid="tx-retry-0"]').click();
 if (!(await p.locator('[data-testid="tx-error"]').innerText()).includes("不可重試")) fails.push("T-022");
 
 // import
