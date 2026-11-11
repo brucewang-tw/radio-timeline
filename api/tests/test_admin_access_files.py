@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -114,6 +115,38 @@ def test_provision_keeps_existing_password_user_and_cidrs(tmp_path, capsys):
     assert "DATABASE_URL=postgresql+psycopg://radio:keep@127.0.0.1/db" in env.read_text()
     # 既有密碼那一行不被改寫（也不另外加引號）。
     assert _password_line(env.read_text()) == _password_line(before)
+
+
+def test_write_htpasswd_allows_password_equal_to_username(tmp_path):
+    ht = tmp_path / "htpasswd"
+    admin_access.write_htpasswd(ht, "admin", "admin")
+    body = ht.read_text()
+    username, hashed = body.strip().split(":", 1)
+    assert username == "admin"
+    assert hashed != "admin"
+    assert not admin_access._htpasswd_has_plaintext(body, "admin")
+    assert stat.S_IMODE(ht.stat().st_mode) == 0o640
+
+
+def test_write_htpasswd_rejects_plaintext_hash(tmp_path, monkeypatch):
+    def fake_run(args, input=None, **kwargs):
+        Path(args[3]).write_text(f"{args[4]}:{input.strip()}\n")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(admin_access.subprocess, "run", fake_run)
+    ht = tmp_path / "htpasswd"
+    with pytest.raises(admin_access.ProvisionError, match="plaintext"):
+        admin_access.write_htpasswd(ht, "admin", "admin")
+    assert not ht.exists()
+
+    def fake_unrecognized(args, input=None, **kwargs):
+        Path(args[3]).write_text("ops:still-plaintext\n")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(admin_access.subprocess, "run", fake_unrecognized)
+    with pytest.raises(admin_access.ProvisionError, match="plaintext"):
+        admin_access.write_htpasswd(ht, "ops", "different-secret")
+    assert not ht.exists()
 
 
 def test_provision_rejects_bad_cidrs_without_rewriting_env(tmp_path):
