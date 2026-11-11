@@ -19,6 +19,10 @@ from pathlib import Path
 DEFAULT_ADMIN_USER = "admin"
 DEFAULT_ADMIN_ALLOW_CIDRS = "127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12"
 USER_RE = re.compile(r"[A-Za-z0-9._@-]{1,64}")
+# htpasswd -B 的 bcrypt，以及 apr1。只認雜湊欄，避免密碼等於帳號時誤中 "admin:"。
+_HTPASSWD_HASH = re.compile(
+    r"\A(?:\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}|\$apr1\$[./A-Za-z0-9]{1,8}\$[./A-Za-z0-9]{22})\Z"
+)
 
 
 class ProvisionError(Exception):
@@ -132,6 +136,23 @@ def _nginx_group() -> str | None:
     return None
 
 
+def _htpasswd_has_plaintext(body: str, password: str) -> bool:
+    """只看每行 user:hash 的 hash。等於密碼，或不是 bcrypt／apr1，都視為明文。"""
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        username, sep, hashed = line.partition(":")
+        if (
+            not sep
+            or not username
+            or hashed == password
+            or _HTPASSWD_HASH.fullmatch(hashed) is None
+        ):
+            return True
+    return False
+
+
 def write_htpasswd(path: Path, user: str, password: str) -> None:
     if shutil.which("htpasswd") is None:
         raise ProvisionError("htpasswd not found; install apache2-utils")
@@ -152,7 +173,7 @@ def write_htpasswd(path: Path, user: str, password: str) -> None:
         body = path.read_text()
     except OSError as exc:
         raise ProvisionError("htpasswd file was not created") from exc
-    if password in body:
+    if _htpasswd_has_plaintext(body, password):
         path.unlink(missing_ok=True)
         raise ProvisionError("htpasswd file contained plaintext; removed")
     os.chmod(path, 0o640)
