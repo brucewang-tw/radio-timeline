@@ -10,6 +10,7 @@ from api.app.actor import Actor, require_actor
 from api.app.routes.admin.audit import mount as mount_audit
 from api.app.routes.admin.channels import mount as mount_channels
 from api.app.routes.admin.import_jobs import mount as mount_import_jobs
+from api.app.routes.admin.import_source import mount as mount_import_source
 from api.app.routes.admin.settings import mount as mount_settings
 from api.app.routes.admin.transcriptions import mount as mount_transcriptions
 
@@ -18,6 +19,7 @@ mount_audit(router)
 mount_channels(router)
 mount_transcriptions(router)
 mount_settings(router)
+mount_import_source(router)
 mount_import_jobs(router)
 
 

@@ -37,7 +37,7 @@ def _now() -> datetime:
 
 def run_import_job(session_factory: Callable[[], Session], roots: Sequence[str],
                    storage_root: str, *, trigger: str = "schedule",
-                   now: float | None = None) -> JobOutcome:
+                   now: float | None = None, import_timezone: str = "UTC") -> JobOutcome:
     lock_s = session_factory()
     try:
         got = lock_s.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": LOCK_KEY}).scalar()
@@ -45,7 +45,9 @@ def run_import_job(session_factory: Callable[[], Session], roots: Sequence[str],
         if not got:
             return JobOutcome(None, "skipped")
         try:
-            return _run_locked(session_factory, list(roots), storage_root, trigger, now)
+            return _run_locked(
+                session_factory, list(roots), storage_root, trigger, now, import_timezone,
+            )
         finally:
             lock_s.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LOCK_KEY})
             lock_s.commit()
@@ -53,7 +55,7 @@ def run_import_job(session_factory: Callable[[], Session], roots: Sequence[str],
         lock_s.close()
 
 
-def _run_locked(session_factory, roots, storage_root, trigger, now) -> JobOutcome:
+def _run_locked(session_factory, roots, storage_root, trigger, now, import_timezone) -> JobOutcome:
     with session_factory() as s:
         # 拿到鎖時仍為 running 的列必為先前程序中斷殘留 → 標 failed
         s.execute(update(ImportJob).where(ImportJob.status == "running")
@@ -88,7 +90,7 @@ def _run_locked(session_factory, roots, storage_root, trigger, now) -> JobOutcom
                 return finish("failed")
 
             sr = scan(roots, known_source=db_known_source(s), channel_lookup=db_channel_lookup(s),
-                      now=now)
+                      now=now, import_timezone=import_timezone)
             for e in sr.errors:
                 err(e.path, e.reason, e.message)
             dd = decide_all(s, sr.candidates)

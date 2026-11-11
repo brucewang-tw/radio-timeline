@@ -18,6 +18,7 @@ ACTIONS = frozenset(
         "channel.update",
         "channel.delete",
         "settings.retention.update",
+        "settings.import_source.update",
         "transcription.edit",
         "transcription.retry",
         "import.manual_trigger",

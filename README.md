@@ -44,14 +44,14 @@ uv run python -m worker purge-once       # 立刻依 audio_retention_days 清一
 
 retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（processing、pending、retry_wait）；4 completed 未加 `--force`。管理 API 的重試見下方 TK-35；CLI 規則不變，作為維運備用。
 
-匯入路徑（TK-43）依掃描根目錄的相對路徑分派。`{root}/{六或七位數字}/YYYY/MM/DD/{template}_{YYYYMMDD}_{HHMMSS}.mp3` 為 `airband`：`channel_key` 是頻率目錄，6 位除以 1000、7 位除以 10000（118100 → 118.1、4856125 → 485.6125）。template 可含底線與中文，不當頻道代號。檔名時間預設 UTC（`import_timezone`，資料庫設定由 TK-45 接入）。`{root}/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3` 仍是舊版，時間固定 Asia/Taipei。頻率目錄長度不對或含非數字為 `BAD_FREQ_DIR`，不匯入。目錄日期與檔名不符仍以檔名為準，記 `DIR_DATE_MISMATCH`。`recording.source_type` 寫實際用到的解析器。
+匯入路徑（TK-43）依掃描根目錄的相對路徑分派。`{root}/{六或七位數字}/YYYY/MM/DD/{template}_{YYYYMMDD}_{HHMMSS}.mp3` 為 `airband`：`channel_key` 是頻率目錄，6 位除以 1000、7 位除以 10000（118100 → 118.1、4856125 → 485.6125）。template 可含底線與中文，不當頻道代號。檔名時間讀 `settings.import_timezone`（預設 UTC，可改 Asia/Taipei）。`{root}/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3` 仍是舊版，時間固定 Asia/Taipei。頻率目錄長度不對或含非數字為 `BAD_FREQ_DIR`，不匯入。目錄日期與檔名不符仍以檔名為準，記 `DIR_DATE_MISMATCH`。`recording.source_type` 寫實際用到的解析器。
 
 掃描到尚未建檔的有效 `channel_key` 會自動建立並上線（TK-44）。airband 的名稱用該頻道第一次見到的 template，並寫入推導出的頻率；舊版路徑的名稱就是 `channel_key`，頻率留空。`sort_order` 為目前最大值加 1。audit 為 `channel.create`、actor=`system`。已停用的頻道維持停用，不改名、不重新啟用。已啟用的頻道不覆寫名稱、頻率或排序。同一輪同一個 key 只建一次；後面的音訊若失敗（例如壞檔），頻道仍保留。測試 VM 的 `/audio` 是舊版 `YYYY/MM/DD/{channel_key}_...` 結構；部署這版之後，任何尚未建檔的 `channel_key` 都會被自動建立。
 自動重試：第 1 次失敗 1 分鐘後、第 2 次失敗 5 分鐘後重試，第 3 次失敗即 failed；單檔逾時 max(音長×5, 120 秒)。
 
 ## 部署與更新（TK-25）
 
-安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、STORAGE_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_CONCURRENCY=1、HF_HOME、管理端見下節），改完 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。
+安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、IMPORT_ALLOWED_BASES、STORAGE_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_CONCURRENCY=1、HF_HOME、管理端見下節），改完 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。`radio-api` 與 `radio-worker` 都以 `radio` 使用者執行，所以匯入目錄要讓 `radio` 可讀。
 
 ## 管理端存取（TK-32，F-016）
 
@@ -71,7 +71,8 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 - 轉錄（TK-35）：`GET /api/admin/transcriptions` 只讀列表（可依 `status`、`channel_id`、錄音 `started_at` 的 `from`／`to` 篩選，`page_size` ≤ 200，新的在前；不寫 audit）。`status` 只接受 `pending`、`processing`、`completed`、`failed`。`POST /api/admin/transcriptions/{id}/retry`（`processing` 回 409；其餘重置為 pending、`retry_count` 歸零）。`PATCH /api/admin/segments/{id}` 改句子並以換行重組 `full_text`，空字串回 400，時間戳不可改。`PATCH /api/admin/transcriptions/{id}` 只在沒有句子時改全文，否則 409。重試與修改寫 audit，summary 不存逐字稿全文，也不留歷程表。管理頁 `/admin/transcriptions` 預設列出失敗項目，重試與改句子用這份列表的 id。
 - 保留天數（TK-36）：`GET`／`PUT /api/admin/settings/retention`。整數 1–365，預設 14（`settings.audio_retention_days`）。成功的 PUT 寫 `settings.retention.update`，summary 為 `{"from", "to"}`。
 - 音訊清除（TK-39）：`radio-worker` 每天 03:00（Asia/Taipei）刪除 `started_at` 早於現在減保留天數、且 `audio_present` 的內部音訊，設 `audio_present=false`、`audio_purged_at`，逐字稿與匯入目錄原檔保留。每輪一筆 `recording.audio_purged`（actor=`system`）。手動：`python -m worker purge-once`。
-- 匯入紀錄（TK-37）：`GET /api/admin/import-jobs?page=1&page_size=50`（`page_size` ≤ 200）。`POST /api/admin/import-jobs` 以 `IMPORT_ROOTS` 手動跑一輪（202）；已有 `running` 回 409。成功觸發寫 `import.manual_trigger`。
+- 匯入來源（TK-45）：`GET`／`PUT /api/admin/settings/import-source`。`settings.import_roots` 是 json 字串陣列，有非空值就蓋過 `IMPORT_ROOTS`；`settings.import_timezone` 是 json 字串，預設 `UTC`，只允許 `UTC` 與 `Asia/Taipei`，只影響 airband。舊版路徑仍固定台北時間。`IMPORT_ALLOWED_BASES`（冒號或逗號分隔，預設 `/audio`）限定可寫入的絕對路徑；路徑經 realpath 後必須落在某個基底上，而且當時要存在、可讀。否則 400，設定不變。成功的 PUT 寫 `settings.import_source.update`，不自動掃描、也不掛載。排程、`POST /api/admin/import-jobs` 與 `import-once` 都讀這組設定。可讀性以行程使用者檢查；api 與 worker 都是 `radio`。
+- 匯入紀錄（TK-37）：`GET /api/admin/import-jobs?page=1&page_size=50`（`page_size` ≤ 200）。`POST /api/admin/import-jobs` 依上面的來源設定手動跑一輪（202）；已有 `running` 回 409。成功觸發寫 `import.manual_trigger`。
 - 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。轉錄頁改句子時仍讀公開的逐字稿內容。公開河道頁不變。
 - 監控（TK-41）：`GET /api/health` 回 `db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`。磁碟 ≥ 85% 時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘再查一次磁碟，達門檻寫 warn 到 journald（`journalctl -u radio-api -u radio-worker -u radio-web`）。沒有接 email／LINE 等外部告警。
 
