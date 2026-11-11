@@ -1,6 +1,7 @@
 """目錄掃描與檔案過濾（Spec 6.2 步驟 1–6）。
 
-只讀原始檔案：不得改名、刪除或移動。不計算 hash、不寫 DB、不排程。
+只讀原始檔案：不得改名、刪除或移動。不計算 hash、不排程。
+db_channel_lookup 會為尚未建檔的 channel_key 建立頻道（TK-44）。
 產物 ScanResult 交給 TK-08（去重與時間衝突判斷）。
 """
 
@@ -17,7 +18,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from api.app.models import Channel, Recording
+from api.app.models import Recording
 from worker.importer.parser import ParsedFile, ParseError, parse, parse_under_root
 
 UNKNOWN_CHANNEL = "UNKNOWN_CHANNEL"
@@ -73,7 +74,7 @@ class ScanResult:
 
 
 KnownSource = Callable[[str, int, datetime], bool]
-ChannelLookup = Callable[[str], ChannelInfo | None]
+ChannelLookup = Callable[[ParsedFile], ChannelInfo | None]
 
 
 def iter_mp3(roots: Iterable[str | Path]) -> Iterable[Path]:
@@ -123,7 +124,7 @@ def scan(
             assert isinstance(parsed, ParsedFile)
             for w in parsed.warnings:
                 res.add_error(path, w, "directory date differs from filename; filename wins")
-            ch = channel_lookup(parsed.channel_key)
+            ch = channel_lookup(parsed)
             if ch is None:
                 res.add_error(path, UNKNOWN_CHANNEL, f"channel_key={parsed.channel_key}")
                 continue
@@ -138,7 +139,7 @@ def scan(
     return res
 
 
-# --- DB 唯讀查詢 adapter ---------------------------------------------------
+# --- DB adapter ---------------------------------------------------
 
 def db_known_source(session: Session) -> KnownSource:
     def _known(path: str, size: int, mtime: datetime) -> bool:
@@ -153,8 +154,16 @@ def db_known_source(session: Session) -> KnownSource:
 
 
 def db_channel_lookup(session: Session) -> ChannelLookup:
-    def _lookup(key: str) -> ChannelInfo | None:
-        c = session.execute(select(Channel).where(Channel.channel_key == key)).scalar_one_or_none()
-        return None if c is None else ChannelInfo(c.id, c.channel_key, c.is_active)
+    """沒有這支頻道就建立。同一輪同一個 key 只查一次。"""
+    from worker.importer.channels import ensure_channel
+
+    cache: dict[str, ChannelInfo] = {}
+
+    def _lookup(parsed: ParsedFile) -> ChannelInfo:
+        info = cache.get(parsed.channel_key)
+        if info is None:
+            info = ensure_channel(session, parsed)
+            cache[parsed.channel_key] = info
+        return info
 
     return _lookup

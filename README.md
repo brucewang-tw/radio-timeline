@@ -44,7 +44,9 @@ uv run python -m worker purge-once       # 立刻依 audio_retention_days 清一
 
 retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（processing、pending、retry_wait）；4 completed 未加 `--force`。管理 API 的重試見下方 TK-35；CLI 規則不變，作為維運備用。
 
-匯入路徑（TK-43）依掃描根目錄的相對路徑分派。`{root}/{六或七位數字}/YYYY/MM/DD/{template}_{YYYYMMDD}_{HHMMSS}.mp3` 為 `airband`：`channel_key` 是頻率目錄，6 位除以 1000、7 位除以 10000（118100 → 118.1、4856125 → 485.6125）。template 可含底線與中文，不當頻道代號。檔名時間預設 UTC（`import_timezone`，資料庫設定由 TK-45 接入）。`{root}/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3` 仍是舊版，時間固定 Asia/Taipei。頻率目錄長度不對或含非數字為 `BAD_FREQ_DIR`，不匯入。目錄日期與檔名不符仍以檔名為準，記 `DIR_DATE_MISMATCH`。尚未建立的頻道仍是 `UNKNOWN_CHANNEL`（自動建立是 TK-44）。`recording.source_type` 寫實際用到的解析器。
+匯入路徑（TK-43）依掃描根目錄的相對路徑分派。`{root}/{六或七位數字}/YYYY/MM/DD/{template}_{YYYYMMDD}_{HHMMSS}.mp3` 為 `airband`：`channel_key` 是頻率目錄，6 位除以 1000、7 位除以 10000（118100 → 118.1、4856125 → 485.6125）。template 可含底線與中文，不當頻道代號。檔名時間預設 UTC（`import_timezone`，資料庫設定由 TK-45 接入）。`{root}/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3` 仍是舊版，時間固定 Asia/Taipei。頻率目錄長度不對或含非數字為 `BAD_FREQ_DIR`，不匯入。目錄日期與檔名不符仍以檔名為準，記 `DIR_DATE_MISMATCH`。`recording.source_type` 寫實際用到的解析器。
+
+掃描到尚未建檔的有效 `channel_key` 會自動建立並上線（TK-44）。airband 的名稱用該頻道第一次見到的 template，並寫入推導出的頻率；舊版路徑的名稱就是 `channel_key`，頻率留空。`sort_order` 為目前最大值加 1。audit 為 `channel.create`、actor=`system`。已停用的頻道維持停用，不改名、不重新啟用。已啟用的頻道不覆寫名稱、頻率或排序。同一輪同一個 key 只建一次；後面的音訊若失敗（例如壞檔），頻道仍保留。測試 VM 的 `/audio` 是舊版 `YYYY/MM/DD/{channel_key}_...` 結構；部署這版之後，任何尚未建檔的 `channel_key` 都會被自動建立。
 自動重試：第 1 次失敗 1 分鐘後、第 2 次失敗 5 分鐘後重試，第 3 次失敗即 failed；單檔逾時 max(音長×5, 120 秒)。
 
 ## 部署與更新（TK-25）
@@ -65,7 +67,7 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 - allow 清單：`/etc/nginx/snippets/radio-timeline-admin-allow.conf`。
 - Nginx 把 `$remote_user` 轉成 `X-Remote-User`。API 的 `require_actor` 讀這個標頭（沒有或空白 → 401 `UNAUTHORIZED`）。沒有應用層帳號表。
 - 骨架：`GET /api/admin/whoami` → `{"actor":"<使用者>"}`。`GET /api/admin/audit-logs`（TK-33）可依 `from`／`to`／`action` 查操作紀錄並分頁（`page_size` ≤ 200）。寫入用 `api.app.audit.write_audit`，summary 只存前後值。
-- 頻道（TK-34）：`GET /api/admin/channels` 含停用頻道；`POST`、`GET`／`PATCH`／`DELETE /api/admin/channels/{id}`。`channel_key` 存小寫，重複回 409；已有錄音時刪除回 409（請改停用）。成功的新增、修改、刪除各寫一筆 audit。公開 `GET /api/channels` 仍只回啟用頻道。新增或重新啟用後，下一輪匯入會收下先前 `UNKNOWN_CHANNEL`／`CHANNEL_INACTIVE` 的檔案（沿用既有掃描，不改匯入模組）。
+- 頻道（TK-34／TK-44）：`GET /api/admin/channels` 含停用頻道；`POST`、`GET`／`PATCH`／`DELETE /api/admin/channels/{id}`。`channel_key` 存小寫，重複回 409；已有錄音時刪除回 409（請改停用）。成功的新增、修改、刪除各寫一筆 audit。公開 `GET /api/channels` 仍只回啟用頻道。掃描遇到尚未建檔的有效代號會自動建立（見上方 TK-44）。已停用的頻道要重新啟用後，下一輪才收檔。
 - 轉錄（TK-35）：`GET /api/admin/transcriptions` 只讀列表（可依 `status`、`channel_id`、錄音 `started_at` 的 `from`／`to` 篩選，`page_size` ≤ 200，新的在前；不寫 audit）。`status` 只接受 `pending`、`processing`、`completed`、`failed`。`POST /api/admin/transcriptions/{id}/retry`（`processing` 回 409；其餘重置為 pending、`retry_count` 歸零）。`PATCH /api/admin/segments/{id}` 改句子並以換行重組 `full_text`，空字串回 400，時間戳不可改。`PATCH /api/admin/transcriptions/{id}` 只在沒有句子時改全文，否則 409。重試與修改寫 audit，summary 不存逐字稿全文，也不留歷程表。管理頁 `/admin/transcriptions` 預設列出失敗項目，重試與改句子用這份列表的 id。
 - 保留天數（TK-36）：`GET`／`PUT /api/admin/settings/retention`。整數 1–365，預設 14（`settings.audio_retention_days`）。成功的 PUT 寫 `settings.retention.update`，summary 為 `{"from", "to"}`。
 - 音訊清除（TK-39）：`radio-worker` 每天 03:00（Asia/Taipei）刪除 `started_at` 早於現在減保留天數、且 `audio_present` 的內部音訊，設 `audio_present=false`、`audio_purged_at`，逐字稿與匯入目錄原檔保留。每輪一筆 `recording.audio_purged`（actor=`system`）。手動：`python -m worker purge-once`。
@@ -138,7 +140,7 @@ BASE=http://127.0.0.1:3100 node tests/e2e/<script>.mjs
 | T-014 | 同檔重掃 skip | 通過 | `worker/tests/test_job.py::test_T014_rescan_skip`、`worker/tests/test_dedupe.py::test_T014_rescan_same_file_skip` |
 | T-015 | 同內容不同路徑只更新路徑 | 通過 | `worker/tests/test_dedupe.py::test_T015_same_content_new_path_updates_source_path` |
 | T-016 | 寫入中（<60 秒）本輪跳過 | 通過 | `worker/tests/test_scanner.py::test_T016_recent_mtime_skipped_this_round` |
-| T-017 | 未知頻道記 UNKNOWN_CHANNEL | 通過 | `worker/tests/test_scanner.py::test_T017_unknown_channel` |
+| T-017 | 尚未建檔的有效頻道自動建立並於本輪匯入 | 通過 | `worker/tests/test_auto_channel.py::test_T017_missing_channel_is_created_and_imported` |
 | T-018 | 損壞 MP3 為 INVALID_AUDIO | 通過 | `worker/tests/test_ingest.py::test_T018_corrupt_mp3` |
 | T-019 | 失敗 1 次 → retry_wait，1 分鐘後 | 通過 | `worker/tests/test_retry.py::test_T019_T020_retry_schedule` |
 | T-020 | 連續失敗 3 次 → failed | 通過 | 同上 |
@@ -162,7 +164,7 @@ BASE=http://127.0.0.1:3100 node tests/e2e/<script>.mjs
 | T-038 | 壞檔名 BAD_FILENAME | 通過 | `worker/tests/test_parser.py::test_T038_bad_filename` |
 | T-039 | 壞時間 INVALID_TIMESTAMP | 通過 | `worker/tests/test_parser.py::test_T039_invalid_timestamp` |
 | T-040 | 目錄日期不符仍依檔名匯入 | 通過 | `test_T040_R01_dir_date_mismatch_is_warning_only`、`worker/tests/test_job.py::test_T040_dir_mismatch_still_succeeded` |
-| T-041 | 未知頻道稍後新增，下輪匯入 | 通過 | `worker/tests/test_scanner.py::test_T041_then_channel_added_next_round`、`api/tests/test_admin_channels.py::test_T041_create_then_next_scan_imports` |
+| T-041 | 不必先在後台新增；掃描自動建立。停用後不收檔 | 通過 | `api/tests/test_admin_channels.py::test_T041_scan_imports_without_admin_create` |
 | T-042 | 大寫代號對到小寫 channel_key | 通過 | `worker/tests/test_parser.py::test_T042_uppercase_key_lowered` |
 | T-043 | 同頻道同時段不同內容不匯入 | 通過 | `worker/tests/test_dedupe.py::test_T043_R02_same_slot_different_content` |
 | T-044 | 預設保留天數 14 | 通過 | `api/tests/test_admin_retention.py::test_T044_default_retention_is_14` |
