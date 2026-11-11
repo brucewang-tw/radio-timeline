@@ -20,6 +20,7 @@ from api.app.models import ImportJob
 from api.app.timefmt import iso
 from worker.config import WorkerSettings
 from worker.importer.job import run_import_job
+from worker.importer.source import effective_import
 
 _MAX_PAGE_SIZE = 200
 
@@ -75,9 +76,12 @@ def _running(s) -> bool:
 def _run_manual():
     cfg = WorkerSettings.from_env()
     engine = create_engine(database_url(), pool_pre_ping=True)
+    factory = sessionmaker(engine)
     try:
+        with factory() as session:
+            roots, timezone, _source = effective_import(session, cfg.import_roots)
         return run_import_job(
-            sessionmaker(engine), cfg.import_roots, cfg.storage_root, trigger="manual",
+            factory, roots, cfg.storage_root, trigger="manual", import_timezone=timezone,
         )
     finally:
         engine.dispose()

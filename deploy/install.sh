@@ -22,6 +22,7 @@ if [ ! -f "$ENVF" ]; then
   cat > "$ENVF" <<EOF
 DATABASE_URL=postgresql+psycopg://radio:${pw}@127.0.0.1:5432/radio_timeline
 IMPORT_ROOTS=/audio
+IMPORT_ALLOWED_BASES=/audio
 STORAGE_ROOT=/var/lib/radio-timeline/audio
 TRANSCRIBE_ENGINE=faster_whisper
 TRANSCRIBE_MODEL=small
@@ -32,6 +33,10 @@ EOF
   unset pw
 fi
 chmod 600 "$ENVF"; chown root:root "$ENVF"
+# 舊環境檔只補缺少的鍵，不改既有的 IMPORT_ROOTS 或其他值。
+if ! grep -q '^IMPORT_ALLOWED_BASES=' "$ENVF"; then
+  printf '\nIMPORT_ALLOWED_BASES=/audio\n' >> "$ENVF"
+fi
 dbpw=$(sed -n 's#^DATABASE_URL=postgresql+psycopg://radio:\([^@]*\)@.*#\1#p' "$ENVF")
 
 systemctl enable --now postgresql

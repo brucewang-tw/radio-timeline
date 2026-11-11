@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from worker.config import WorkerSettings
 from worker.importer.job import run_import_job
+from worker.importer.source import effective_import
 from worker.lifecycle.purge import purge_expired_audio
 from worker.monitor import check_disk
 
@@ -18,8 +19,12 @@ TAIPEI = ZoneInfo("Asia/Taipei")
 
 
 def import_tick(factory, cfg: WorkerSettings, trigger: str = "schedule"):
-    out = run_import_job(factory, cfg.import_roots, cfg.storage_root, trigger=trigger)
-    log.info("import job %s status=%s", out.job_id, out.status)
+    with factory() as session:
+        roots, timezone, _source = effective_import(session, cfg.import_roots)
+    out = run_import_job(
+        factory, roots, cfg.storage_root, trigger=trigger, import_timezone=timezone,
+    )
+    log.info("import job %s status=%s tz=%s", out.job_id, out.status, timezone)
     return out
 
 
