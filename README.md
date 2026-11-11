@@ -43,6 +43,8 @@ uv run python -m worker purge-once       # 立刻依 audio_retention_days 清一
 ```
 
 retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（processing、pending、retry_wait）；4 completed 未加 `--force`。管理 API 的重試見下方 TK-35；CLI 規則不變，作為維運備用。
+
+匯入路徑（TK-43）依掃描根目錄的相對路徑分派。`{root}/{六或七位數字}/YYYY/MM/DD/{template}_{YYYYMMDD}_{HHMMSS}.mp3` 為 `airband`：`channel_key` 是頻率目錄，6 位除以 1000、7 位除以 10000（118100 → 118.1、4856125 → 485.6125）。template 可含底線與中文，不當頻道代號。檔名時間預設 UTC（`import_timezone`，資料庫設定由 TK-45 接入）。`{root}/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3` 仍是舊版，時間固定 Asia/Taipei。頻率目錄長度不對或含非數字為 `BAD_FREQ_DIR`，不匯入。目錄日期與檔名不符仍以檔名為準，記 `DIR_DATE_MISMATCH`。尚未建立的頻道仍是 `UNKNOWN_CHANNEL`（自動建立是 TK-44）。`recording.source_type` 寫實際用到的解析器。
 自動重試：第 1 次失敗 1 分鐘後、第 2 次失敗 5 分鐘後重試，第 3 次失敗即 failed；單檔逾時 max(音長×5, 120 秒)。
 
 ## 部署與更新（TK-25）

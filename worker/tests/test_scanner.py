@@ -1,10 +1,12 @@
 import os
 import time
 import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 
-from worker.importer.parser import BAD_FILENAME, DIR_DATE_MISMATCH, INVALID_TIMESTAMP
+from worker.importer.parser import BAD_FILENAME, BAD_FREQ_DIR, DIR_DATE_MISMATCH, INVALID_TIMESTAMP
 from worker.importer.scanner import (
     CHANNEL_INACTIVE,
     UNKNOWN_CHANNEL,
@@ -114,6 +116,51 @@ def test_R01_dir_mismatch_still_candidate_with_warning(tmp_path):
 def test_uppercase_ext_and_key(tmp_path):
     mk(tmp_path, "2026/11/04/TWR_20261104_093015.MP3")
     assert run(tmp_path).candidates[0].channel_key == "twr"
+
+
+def test_airband_fixture_dispatches_by_relative_path():
+    root = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "tests", "fixtures", "export"),
+    )
+    keys = {
+        "118100": ChannelInfo(uuid.uuid4(), "118100", True),
+        "121600": ChannelInfo(uuid.uuid4(), "121600", True),
+        "121700": ChannelInfo(uuid.uuid4(), "121700", True),
+        "4856125": ChannelInfo(uuid.uuid4(), "4856125", True),
+    }
+    r = scan([root], known_source=never_known, channel_lookup=keys.get, now=NOW + 10**9)
+    got = {(c.channel_key, c.template, c.frequency_mhz, c.started_at) for c in r.candidates}
+    assert r.errors == []
+    assert ("118100", "TSA_Tower", Decimal("118.1"),
+            datetime(2026, 11, 11, 1, 30, 15, tzinfo=UTC)) in got
+    assert ("121600", "TPE_Ground", Decimal("121.6"),
+            datetime(2026, 11, 11, 1, 30, 15, tzinfo=UTC)) in got
+    assert ("121700", "TPE_Ground", Decimal("121.7"),
+            datetime(2026, 11, 11, 1, 30, 15, tzinfo=UTC)) in got
+    assert ("4856125", "青雲", Decimal("485.6125"),
+            datetime(2026, 11, 11, 1, 30, 15, tzinfo=UTC)) in got
+    assert all(c.source_type == "airband" for c in r.candidates)
+    assert len(r.candidates) == 6
+
+
+def test_bad_freq_dir_and_legacy_nesting(tmp_path):
+    mk(tmp_path, "11810/2026/11/11/TSA_Tower_20261111_013015.mp3")
+    mk(tmp_path, "11810a/2026/11/11/TSA_Tower_20261111_013015.mp3")
+    mk(tmp_path, "new/2026/11/04/twr_20261104_093015.mp3")
+    r = run(tmp_path)
+    assert [c.channel_key for c in r.candidates] == ["twr"]
+    assert r.candidates[0].source_type == "ymd_channel_time"
+    assert sorted(e.reason for e in r.errors) == [BAD_FREQ_DIR, BAD_FREQ_DIR]
+
+
+def test_airband_scan_timezone_argument(tmp_path):
+    mk(tmp_path, "118100/2026/11/11/TSA_Tower_20261111_013015.mp3")
+    ch = {"118100": ChannelInfo(uuid.uuid4(), "118100", True)}
+    r = scan([tmp_path], known_source=never_known, channel_lookup=ch.get, now=NOW,
+             import_timezone="Asia/Taipei")
+    assert r.errors == []
+    assert r.candidates[0].started_at == datetime(2026, 11, 10, 17, 30, 15, tzinfo=UTC)
+    assert r.candidates[0].source_type == "airband"
 
 
 def test_source_files_untouched(tmp_path):
