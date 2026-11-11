@@ -1,4 +1,4 @@
-"""TK-34：管理端頻道 CRUD。T-025、T-026、T-041（API 建立後下一輪掃描可收檔）。"""
+"""TK-34：管理端頻道 CRUD。T-025、T-026、T-041（掃描自動建立，停用後不收檔）。"""
 
 import os
 import re
@@ -11,7 +11,6 @@ from api.tests.factory import channel as make_channel
 from api.tests.factory import recording
 from worker.importer.scanner import (
     CHANNEL_INACTIVE,
-    UNKNOWN_CHANNEL,
     db_channel_lookup,
     db_known_source,
     scan,
@@ -174,8 +173,8 @@ def test_validation_400(client):
         assert r.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
-def test_T041_create_then_next_scan_imports(client, db_session, tmp_path):
-    """未知代號先 UNKNOWN_CHANNEL；API 建立或重新啟用後，下一輪掃描看得到。"""
+def test_T041_scan_imports_without_admin_create(client, db_session, tmp_path):
+    """尚未建檔的代號由掃描建立；不必先在後台新增。停用後不匯入、不重新啟用。"""
     path = tmp_path / "2026/11/04/newch_20261104_093015.mp3"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"ID3data")
@@ -191,25 +190,24 @@ def test_T041_create_then_next_scan_imports(client, db_session, tmp_path):
         )
 
     first = run()
-    assert first.candidates == []
-    assert [e.reason for e in first.errors] == [UNKNOWN_CHANNEL]
+    assert [c.channel_key for c in first.candidates] == ["newch"]
+    assert first.errors == []
+    ch = db_session.scalar(select(Channel).where(Channel.channel_key == "newch"))
+    assert ch.is_active is True and ch.name == "newch"
+    cid = str(ch.id)
 
-    created = client.post("/api/admin/channels", headers=AUTH, json={
+    duplicate = client.post("/api/admin/channels", headers=AUTH, json={
         "channel_key": "NEWCH", "name": "新頻道", "is_active": True,
     })
-    assert created.status_code == 201
-    assert created.json()["channel_key"] == "newch"
-    cid = created.json()["id"]
-
-    second = run()
-    assert [c.channel_key for c in second.candidates] == ["newch"]
-    assert second.errors == []
+    assert duplicate.status_code == 409
 
     off = client.patch(f"/api/admin/channels/{cid}", headers=AUTH, json={"is_active": False})
     assert off.status_code == 200
     third = run()
     assert third.candidates == []
     assert [e.reason for e in third.errors] == [CHANNEL_INACTIVE]
+    db_session.refresh(ch)
+    assert ch.is_active is False and ch.name == "newch"
 
     on = client.patch(f"/api/admin/channels/{cid}", headers=AUTH, json={"is_active": True})
     assert on.status_code == 200

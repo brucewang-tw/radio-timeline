@@ -18,8 +18,8 @@ NOW = time.time()
 CH = {"twr": ChannelInfo(uuid.uuid4(), "twr", True), "off": ChannelInfo(uuid.uuid4(), "off", False)}
 
 
-def lookup(key):
-    return CH.get(key)
+def lookup(parsed):
+    return CH.get(parsed.channel_key)
 
 
 def never_known(*_):
@@ -77,20 +77,11 @@ def test_known_source_fast_skip(tmp_path):
     assert r.candidates == [] and r.skipped_known == [str(p)]
 
 
-def test_T017_unknown_channel(tmp_path):
+def test_lookup_miss_reports_unknown_channel(tmp_path):
+    """沒有提供 DB lookup 時仍保留 UNKNOWN_CHANNEL。正常匯入走自動建立。"""
     mk(tmp_path, "2026/11/04/zzz_20261104_093015.mp3")
     r = run(tmp_path)
     assert r.candidates == [] and [e.reason for e in r.errors] == [UNKNOWN_CHANNEL]
-
-
-def test_T041_then_channel_added_next_round(tmp_path):
-    mk(tmp_path, "2026/11/04/new1_20261104_093015.mp3")
-    assert run(tmp_path).errors[0].reason == UNKNOWN_CHANNEL
-    CH["new1"] = ChannelInfo(uuid.uuid4(), "new1", True)
-    try:
-        assert len(run(tmp_path).candidates) == 1
-    finally:
-        del CH["new1"]
 
 
 def test_channel_inactive(tmp_path):
@@ -128,7 +119,8 @@ def test_airband_fixture_dispatches_by_relative_path():
         "121700": ChannelInfo(uuid.uuid4(), "121700", True),
         "4856125": ChannelInfo(uuid.uuid4(), "4856125", True),
     }
-    r = scan([root], known_source=never_known, channel_lookup=keys.get, now=NOW + 10**9)
+    r = scan([root], known_source=never_known,
+             channel_lookup=lambda parsed: keys.get(parsed.channel_key), now=NOW + 10**9)
     got = {(c.channel_key, c.template, c.frequency_mhz, c.started_at) for c in r.candidates}
     assert r.errors == []
     assert ("118100", "TSA_Tower", Decimal("118.1"),
@@ -156,7 +148,8 @@ def test_bad_freq_dir_and_legacy_nesting(tmp_path):
 def test_airband_scan_timezone_argument(tmp_path):
     mk(tmp_path, "118100/2026/11/11/TSA_Tower_20261111_013015.mp3")
     ch = {"118100": ChannelInfo(uuid.uuid4(), "118100", True)}
-    r = scan([tmp_path], known_source=never_known, channel_lookup=ch.get, now=NOW,
+    r = scan([tmp_path], known_source=never_known,
+             channel_lookup=lambda parsed: ch.get(parsed.channel_key), now=NOW,
              import_timezone="Asia/Taipei")
     assert r.errors == []
     assert r.candidates[0].started_at == datetime(2026, 11, 10, 17, 30, 15, tzinfo=UTC)
