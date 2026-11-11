@@ -1,6 +1,7 @@
 import os
 import time
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 
@@ -68,6 +69,20 @@ def test_T018_corrupt_mp3(db_session, ch, tmp_path, data):
     assert db_session.query(Transcription).count() == 0
     assert not store.exists() or not any(f.is_file() for f in store.rglob("*"))
     assert p.read_bytes() == data
+
+
+def test_airband_import_writes_source_type(db_session, tmp_path):
+    ch = Channel(channel_key="118100", name="塔台", frequency_mhz=Decimal("118.1"), is_active=True)
+    db_session.add(ch)
+    db_session.flush()
+    src, store = tmp_path / "audio", tmp_path / "store"
+    age(make_mp3(src / "118100/2026/11/11/TSA_Tower_20261111_013015.mp3"))
+    [r] = run(db_session, src, store)
+    assert r.kind == "imported", r
+    rec = db_session.get(Recording, r.recording_id)
+    assert rec.source_type == "airband"
+    assert rec.channel_id == ch.id
+    assert rec.started_at == datetime(2026, 11, 11, 1, 30, 15, tzinfo=UTC)
 
 
 def test_probe_zero_duration(tmp_path, monkeypatch):

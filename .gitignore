@@ -9,6 +9,7 @@ node_modules/
 web/.next/
 web/out/
 *.mp3
+!tests/fixtures/export/**/*.mp3
 *.tmp
 *.part
 *.htpasswd

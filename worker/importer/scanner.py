@@ -11,13 +11,14 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api.app.models import Channel, Recording
-from worker.importer.parser import ParsedFile, ParseError, parse
+from worker.importer.parser import ParsedFile, ParseError, parse, parse_under_root
 
 UNKNOWN_CHANNEL = "UNKNOWN_CHANNEL"
 CHANNEL_INACTIVE = "CHANNEL_INACTIVE"
@@ -42,6 +43,8 @@ class Candidate:
     started_at: datetime
     source_type: str
     warnings: tuple[str, ...] = ()
+    template: str | None = None
+    frequency_mhz: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -89,43 +92,49 @@ def scan(
     known_source: KnownSource,
     channel_lookup: ChannelLookup,
     now: float | None = None,
-    source_type: str = "ymd_channel_time",
+    source_type: str | None = None,
+    import_timezone: str = "UTC",
 ) -> ScanResult:
     now = time.time() if now is None else now
     res = ScanResult()
-    for p in iter_mp3(roots):
-        path = str(p)
-        res.files_seen += 1
-        try:
-            st = p.stat()
-        except OSError as exc:
-            res.add_error(path, IO_ERROR, str(exc))
-            continue
-        if now - st.st_mtime < MIN_AGE_SECONDS:
-            res.skipped_too_new.append(path)
-            continue
-        mtime = datetime.fromtimestamp(st.st_mtime, tz=UTC)
-        if known_source(path, st.st_size, mtime):
-            res.skipped_known.append(path)
-            continue
-        parsed = parse(path, source_type)
-        if isinstance(parsed, ParseError):
-            res.add_error(path, parsed.reason, parsed.message)
-            continue
-        assert isinstance(parsed, ParsedFile)
-        for w in parsed.warnings:
-            res.add_error(path, w, "directory date differs from filename; filename wins")
-        ch = channel_lookup(parsed.channel_key)
-        if ch is None:
-            res.add_error(path, UNKNOWN_CHANNEL, f"channel_key={parsed.channel_key}")
-            continue
-        if not ch.is_active:
-            res.add_error(path, CHANNEL_INACTIVE, f"channel_key={parsed.channel_key}")
-            continue
-        res.candidates.append(
-            Candidate(path, st.st_size, mtime, ch.id, ch.channel_key, parsed.started_at,
-                      parsed.source_type, parsed.warnings)
-        )
+    for root in roots:
+        for p in iter_mp3([root]):
+            path = str(p)
+            res.files_seen += 1
+            try:
+                st = p.stat()
+            except OSError as exc:
+                res.add_error(path, IO_ERROR, str(exc))
+                continue
+            if now - st.st_mtime < MIN_AGE_SECONDS:
+                res.skipped_too_new.append(path)
+                continue
+            mtime = datetime.fromtimestamp(st.st_mtime, tz=UTC)
+            if known_source(path, st.st_size, mtime):
+                res.skipped_known.append(path)
+                continue
+            if source_type:
+                parsed = parse(path, source_type, import_timezone=import_timezone)
+            else:
+                parsed = parse_under_root(path, root, import_timezone=import_timezone)
+            if isinstance(parsed, ParseError):
+                res.add_error(path, parsed.reason, parsed.message)
+                continue
+            assert isinstance(parsed, ParsedFile)
+            for w in parsed.warnings:
+                res.add_error(path, w, "directory date differs from filename; filename wins")
+            ch = channel_lookup(parsed.channel_key)
+            if ch is None:
+                res.add_error(path, UNKNOWN_CHANNEL, f"channel_key={parsed.channel_key}")
+                continue
+            if not ch.is_active:
+                res.add_error(path, CHANNEL_INACTIVE, f"channel_key={parsed.channel_key}")
+                continue
+            res.candidates.append(
+                Candidate(path, st.st_size, mtime, ch.id, ch.channel_key, parsed.started_at,
+                          parsed.source_type, parsed.warnings, parsed.template,
+                          parsed.frequency_mhz)
+            )
     return res
 
 
