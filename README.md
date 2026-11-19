@@ -47,6 +47,10 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 匯入路徑（TK-43）依掃描根目錄的相對路徑分派。`{root}/{六或七位數字}/YYYY/MM/DD/{template}_{YYYYMMDD}_{HHMMSS}.mp3` 為 `airband`：`channel_key` 是頻率目錄，6 位除以 1000、7 位除以 10000（118100 → 118.1、4856125 → 485.6125）。template 可含底線與中文，不當頻道代號。檔名時間讀 `settings.import_timezone`（預設 UTC，可改 Asia/Taipei）。`{root}/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3` 仍是舊版，時間固定 Asia/Taipei。頻率目錄長度不對或含非數字為 `BAD_FREQ_DIR`，不匯入。目錄日期與檔名不符仍以檔名為準，記 `DIR_DATE_MISMATCH`。`recording.source_type` 寫實際用到的解析器。
 
 掃描到尚未建檔的有效 `channel_key` 會自動建立並上線（TK-44）。airband 的名稱用該頻道第一次見到的 template，並寫入推導出的頻率；舊版路徑的名稱就是 `channel_key`，頻率留空。`sort_order` 為目前最大值加 1。audit 為 `channel.create`、actor=`system`。已停用的頻道維持停用，不改名、不重新啟用。已啟用的頻道不覆寫名稱、頻率或排序。同一輪同一個 key 只建一次；後面的音訊若失敗（例如壞檔），頻道仍保留。測試 VM 的 `/audio` 是舊版 `YYYY/MM/DD/{channel_key}_...` 結構；部署這版之後，任何尚未建檔的 `channel_key` 都會被自動建立。
+
+`IMPORT_ROOTS`（逗號分隔）只在資料庫沒有非空的 `settings.import_roots` 時當作掃描根目錄。`IMPORT_ALLOWED_BASES`（冒號或逗號分隔，預設 `/audio`）只限制 `/admin/import-source` 能改選到哪些絕對路徑。`settings.import_timezone` 預設 `UTC`，只能是 `UTC` 或 `Asia/Taipei`，只影響之後新進來的 airband；舊版路徑仍固定台北時間，也不會回去改已經寫入的 `started_at`。排程、手動觸發和 `import-once` 都讀資料庫；有非空 `import_roots` 就蓋過 `IMPORT_ROOTS`。
+
+實驗室機器就位後，建議把 `lab:/export` 以唯讀 NFS 掛到獨立路徑（例如 `/mnt/lab-export`），把該路徑加進 `IMPORT_ALLOWED_BASES`，再到管理頁「錄音來源」改選。不要直接蓋到測試 VM 既有的 `/audio` 上。這份程式沒有做掛載。仿造的目錄在 `tests/fixtures/export/`（6 位、7 位、中文、以及 121600／121700 共用的 TPE_Ground），整合測試用它跑完整匯入。
 自動重試：第 1 次失敗 1 分鐘後、第 2 次失敗 5 分鐘後重試，第 3 次失敗即 failed；單檔逾時 max(音長×5, 120 秒)。
 
 ## 部署與更新（TK-25）
