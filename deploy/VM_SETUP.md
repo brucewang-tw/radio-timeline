@@ -4,27 +4,54 @@
 
 | 項目 | 位置 |
 |---|---|
-| 程式碼 | `/opt/radio-timeline`（root 擁有，`.venv`、`web/.next` 在其下） |
+| 程式碼 | `/opt/radio-timeline/current` → `releases/{VERSION}`（root 擁有，`.venv`、`web/.next` 在該版目錄） |
 | 執行帳號 | `radio`（system user，nologin） |
 | 環境檔 | `/etc/radio-timeline/env`（root，600；含 DB 密碼與管理密碼，首次安裝隨機產生，腳本不印出）。缺少的 `IMPORT_ALLOWED_BASES` 重跑時補上 `/audio`，不改既有值 |
 | 管理 htpasswd | `/etc/nginx/radio-timeline.htpasswd`（640 root:www-data；install.sh 產生，不進 git） |
 | 管理 allow | `/etc/nginx/snippets/radio-timeline-admin-allow.conf`（由 `ADMIN_ALLOW_CIDRS` 產生） |
 | 匯入目錄 | 預設掃 `IMPORT_ROOTS`（沒有資料庫覆寫時）。舊版是 `/audio/YYYY/MM/DD/{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3`（台北時間）。airband 是 `{根目錄}/{頻率目錄}/YYYY/MM/DD/{template}_{YYYYMMDD}_{HHMMSS}.mp3` |
 | 內部儲存 | `STORAGE_ROOT=/var/lib/radio-timeline/audio` |
-| 模型快取 | `HF_HOME=/var/lib/radio-timeline/hf`（faster-whisper small） |
+| 模型 | `MODEL_DIR=/var/lib/radio-timeline/models`。`TRANSCRIBE_MODEL_PATH` 有值時優先於 `TRANSCRIBE_MODEL`。`HF_HOME` 仍是 `/var/lib/radio-timeline/hf` |
 | 服務 | `radio-api`（uvicorn 127.0.0.1:8000）、`radio-worker`、`radio-web`（next start 127.0.0.1:3000）、Nginx :80 |
 | Nginx | `deploy/nginx/radio-timeline.conf`：`/` → web、`/api/` → api（Range 透傳，免驗證）。`/admin` → web、`/api/admin` → api，兩者都要在 `ADMIN_ALLOW_CIDRS` 內並通過 htpasswd；通過後轉送 `X-Remote-User` |
 
 ## 安裝
 
+有兩種方式。兩種都會把程式放到 `/opt/radio-timeline/releases/{VERSION}`，並讓 `current` 指向它。重跑不覆寫已有的 `ADMIN_PASSWORD`、資料庫密碼、htpasswd 與 `STORAGE_ROOT` 裡的檔案。已存在的環境檔鍵只補缺、不改值。
+
+### 發行包
+
+在開發機：
+
 ```bash
-# 取得程式碼（擇一）：
-sudo git clone https://github.com/brucewang-tw/radio-timeline.git /opt/radio-timeline   # 私有倉庫需憑證，勿把 token 存在 VM
-# 或在開發機：git archive HEAD | ssh vm 'sudo tar x -C /opt/radio-timeline'
-cd /opt/radio-timeline && sudo bash deploy/install.sh
+bash deploy/build_release.sh                  # dist/radio-timeline-0.9.0.tar.gz
+bash deploy/build_release.sh --with-model     # 另產 radio-timeline-0.9.0-offline.tar.gz（含 models/faster-whisper-small/）
 ```
 
-`install.sh` 可重跑：安裝套件（含 apache2-utils）、建立 radio 帳號與目錄、環境檔（已存在的鍵不覆寫；缺少的 `ADMIN_USER`／`ADMIN_PASSWORD`／`ADMIN_ALLOW_CIDRS`／`IMPORT_ALLOWED_BASES` 會補上，密碼不輪替、不印出）、PostgreSQL 帳號與資料庫、`.venv`（uv sync --extra worker）、`alembic upgrade head`、seed、預載 small 模型、`npm ci && npm run build`、產生 htpasswd 與 allow 清單、安裝 unit 與 Nginx 設定並重啟服務。`radio-api` 與 `radio-worker` 都以 `radio` 執行。
+在 VM：
+
+```bash
+sudo mkdir -p /tmp/radio-release
+sudo tar -xzf radio-timeline-0.9.0.tar.gz -C /tmp/radio-release
+sudo bash /tmp/radio-release/radio-timeline-0.9.0/deploy/install.sh --mode test
+```
+
+`--mode prod` 不種示範資料。沒有帶 `--mode` 時，新環境的 `RADIO_MODE` 是 `test`。離線包裡若有模型，會複製到 `MODEL_DIR` 並在 `TRANSCRIBE_MODEL_PATH` 還是空的時候寫上路徑；沒有模型就依 `TRANSCRIBE_MODEL` 線上下載。兩者都拿不到，或模型損壞，安裝結束碼 4，不會印出 `install done`。裝好後會用 `deploy/stt-selftest.mp3`（合成短句「無線電時間軸語音測試」，不是真實通聯）做語音轉文字自檢，超過 120 秒或結果是空的也是結束碼 4。
+
+### git archive 或既有扁平目錄
+
+舊的測試機是把 git archive 解在 `/opt/radio-timeline` 再跑安裝，目錄下直接是 `api/`、`deploy/`，不是 `releases/`。這種目錄可以直接升級，不必先打包：
+
+```bash
+# 新機器：
+sudo mkdir -p /opt/radio-timeline
+# 開發機：git archive HEAD | ssh vm 'sudo tar x -C /opt/radio-timeline'
+cd /opt/radio-timeline && sudo bash deploy/install.sh --mode test
+```
+
+已經裝過的機器同樣在來源目錄重跑。腳本會把程式收進 `releases/{VERSION}`，服務改走 `current`。沒有 `.git` 的扁平目錄（git archive）會清掉舊的頂層檔案，只留 `releases` 與 `current`。有 `.git` 的 clone 保留工作樹。資料庫、環境檔密碼、htpasswd、`STORAGE_ROOT` 都留著。`web/.next/radio-release` 與 `VERSION` 一致時沿用已建置前端，只在缺少 `next` 時補 `npm ci`；沒有這個標記（git archive）仍會建置前端。
+
+`install.sh` 可重跑：安裝套件（含 apache2-utils）、建立 radio 帳號與目錄、環境檔（已存在的鍵不覆寫；缺少的 `ADMIN_USER`／`ADMIN_PASSWORD`／`ADMIN_ALLOW_CIDRS`／`IMPORT_ALLOWED_BASES`／`RADIO_MODE`／`MODEL_DIR`／`TRANSCRIBE_MODEL_PATH`／`TRANSCRIBE_CONCURRENCY` 會補上，密碼不輪替、不印出）、PostgreSQL 帳號與資料庫（不刪既有庫）、`.venv`（`uv sync --frozen --extra worker`，含 faster-whisper）、`alembic upgrade head`、`seed_channel.py`（`seed_demo.py` 只在 test）、模型、Nginx（目前只做 `TLS_MODE=none`）、安裝 unit 並重啟服務、等 `/api/health` 200、語音轉文字自檢。`radio-backup.timer` 這次只預留，不安裝。`radio-api` 與 `radio-worker` 都以 `radio` 執行。弱密碼與 CIDR 拒絕是 TK-52。
 
 管理端預設允許 `127.0.0.1`、`::1`、`192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`（本機、家用網段、常見 VPN／WireGuard）。清單外 403，清單內未帶帳密 401。帳號預設 `admin`，密碼只在環境檔。`GET /api/admin/whoami` 回 `{"actor":"<basic auth 使用者>"}`。驗收可跑 `bash deploy/nginx/check_admin_access.sh`（臨時 Nginx，不改系統站台）。
 

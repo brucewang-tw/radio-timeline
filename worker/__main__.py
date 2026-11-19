@@ -98,10 +98,12 @@ def transcribe_sample(path: str) -> int:
     """本機轉錄單一檔案並輸出原始 segments（不碰 DB）。"""
     from dataclasses import asdict
 
+    from worker.config import transcribe_target_from_env
     from worker.transcribe.engine import build_engine
 
+    model, download_root = transcribe_target_from_env()
     engine = build_engine(os.environ.get("TRANSCRIBE_ENGINE", "faster_whisper"),
-                          os.environ.get("TRANSCRIBE_MODEL", "small"))
+                          model, download_root=download_root)
     t0 = time.monotonic()
     engine._load() if hasattr(engine, "_load") else None
     t1 = time.monotonic()

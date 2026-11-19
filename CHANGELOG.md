@@ -20,6 +20,8 @@
 - 管理頁「測試資料」顯示筆數。送出前必須輸入 `DELETE-TEST-DATA`；完成後顯示刪除筆數。
 - 根目錄 `VERSION` 與本紀錄。`GET /api/health` 增加 `version`（讀不到 `VERSION` 時為 `unknown`，health 仍照常回應）。
 - 既有 Alembic migration 可在空資料庫 `upgrade head`、`downgrade base`、再 `upgrade head`。
+- `deploy/build_release.sh` 產出 `radio-timeline-0.9.0.tar.gz`（含已建置前端與自檢音檔）。`--with-model` 另產離線包，內含 `models/faster-whisper-small/`。
+- `install.sh --mode test|prod` 裝到 `/opt/radio-timeline/releases/{VERSION}`，`current` 指向它。既有密碼不覆寫。只有 test 種示範資料。模型放到 `MODEL_DIR`；`TRANSCRIBE_MODEL_PATH` 有值時優先。自檢失敗結束碼 4。
 
 ### 修正
 
