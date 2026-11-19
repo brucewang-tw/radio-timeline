@@ -128,6 +128,11 @@
   background: #e2e8f0;
 }
 
+.admin-shell button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 .admin-shell button.danger {
   background: #fecaca;
 }
