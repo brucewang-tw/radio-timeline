@@ -8,6 +8,8 @@
 # 2. 既有機器或 git archive：在來源目錄直接執行
 #      cd /opt/radio-timeline && sudo bash deploy/install.sh --mode test
 #    扁平目錄會改成 releases/+current。資料庫、STORAGE_ROOT、環境檔裡已有的密碼與 htpasswd 不覆寫。
+#    place_release 之後一律用 releases/{VERSION}/deploy。沒有 .git 的舊檔要等 health 通過才刪。
+#    失敗時 current 還原，舊目錄留著，服務仍用舊版。
 #
 # --mode test|prod：只在 RADIO_MODE 還沒有值時寫入。test 才執行 seed_demo.py。
 # 沒有帶 --mode 時，新環境的 RADIO_MODE 是 test（與舊版一律種示範資料相同）。
@@ -90,6 +92,7 @@ place_release() {
   src=$(cd "$SOURCE" && pwd -P)
   rel=$APP_ROOT/releases/$version
   mkdir -p "$APP_ROOT/releases"
+  FLAT_CLEANUP=0
   if [[ "$src" != "$rel" ]]; then
     rm -rf "$rel"
     mkdir -p "$rel"
@@ -108,19 +111,86 @@ place_release() {
       echo "釋出目錄不完整：$rel" >&2
       exit 1
     fi
-    # git archive 的扁平目錄沒有 .git，收進 releases 後清掉舊檔，只留 current。
-    # 有 .git 的 clone 保留工作樹，避免拆掉版本庫；服務仍走 current。
-    if [[ "$src" == "$(cd "$APP_ROOT" && pwd -P)" && ! -d "$APP_ROOT/.git" ]]; then
-      find "$APP_ROOT" -mindepth 1 -maxdepth 1 \
-        ! -name releases ! -name current -exec rm -rf {} +
+  fi
+  # 沒有 .git 的扁平目錄等 health 通過才刪。有 .git 的 clone 保留工作樹。
+  if [[ ! -d "$APP_ROOT/.git" ]]; then
+    local app_phys
+    app_phys=$(cd "$APP_ROOT" && pwd -P)
+    if [[ "$src" == "$app_phys" ]]; then
+      FLAT_CLEANUP=1
+    elif [[ "$src" == "$rel" && -e "$APP_ROOT/deploy" && "$APP_ROOT/deploy" != "$rel/deploy" ]]; then
+      FLAT_CLEANUP=1
     fi
   fi
-  if [[ -e "$APP_ROOT/current" && ! -L "$APP_ROOT/current" ]]; then
-    echo "current 已存在而且不是符號連結，沒有覆蓋。" >&2
+  RELEASE=$rel
+}
+
+# place_release 只複製。之後的步驟改走新目錄，不再用扁平路徑。
+bind_release_paths() {
+  SOURCE=$RELEASE
+  DEPLOY=$RELEASE/deploy
+  export RADIO_INSTALL_SOURCE=$SOURCE
+  export RADIO_INSTALL_DEPLOY=$DEPLOY
+  if [[ ! -f "$DEPLOY/install.sh" ]]; then
+    echo "安裝未完成：找不到 $DEPLOY/install.sh。尚未切換 current，舊目錄仍在。" >&2
     exit 1
   fi
-  ln -sfn "$rel" "$APP_ROOT/current"
-  RELEASE=$rel
+}
+
+switch_current() {
+  if [[ -e "$APP_ROOT/current" && ! -L "$APP_ROOT/current" ]]; then
+    echo "current 已存在而且不是符號連結，沒有覆蓋。尚未切換服務。" >&2
+    exit 1
+  fi
+  if [[ -L "$APP_ROOT/current" ]]; then
+    PREV_CURRENT=$(readlink "$APP_ROOT/current")
+  else
+    PREV_CURRENT=""
+  fi
+  ln -sfn "$RELEASE" "$APP_ROOT/current"
+  CURRENT_SWITCHED=1
+}
+
+restore_previous() {
+  trap - ERR
+  [[ "${RESTORE_DONE:-}" == "1" ]] && return 0
+  RESTORE_DONE=1
+  local switched=${CURRENT_SWITCHED:-0}
+  if [[ "$switched" == "1" ]]; then
+    if [[ -n "${PREV_CURRENT:-}" ]]; then
+      ln -sfn "$PREV_CURRENT" "$APP_ROOT/current"
+    else
+      rm -f "$APP_ROOT/current"
+    fi
+    CURRENT_SWITCHED=0
+  fi
+  if [[ "${UNITS_INSTALLED:-}" == "1" ]]; then
+    if [[ "${HAD_UNITS:-}" == "1" ]]; then
+      cp -a "$UNIT_BACKUP"/*.service /etc/systemd/system/
+    else
+      rm -f /etc/systemd/system/radio-api.service \
+        /etc/systemd/system/radio-worker.service \
+        /etc/systemd/system/radio-web.service
+    fi
+    systemctl daemon-reload || true
+    if [[ "${SERVICES_RESTARTED:-}" == "1" && "${HAD_UNITS:-}" == "1" ]]; then
+      systemctl restart radio-api radio-worker radio-web || true
+    fi
+    UNITS_INSTALLED=0
+  fi
+  if [[ "$switched" == "1" ]]; then
+    echo "安裝未完成。current 已還原，服務仍用舊版。扁平目錄未刪除。" >&2
+  elif [[ -n "${RELEASE:-}" ]]; then
+    echo "安裝未完成。尚未切換 current，舊目錄仍在。" >&2
+  fi
+}
+
+remove_flat_tree() {
+  [[ "${FLAT_CLEANUP:-}" == "1" ]] || return 0
+  find "$APP_ROOT" -mindepth 1 -maxdepth 1 \
+    ! -name releases ! -name current -exec rm -rf {} +
+  FLAT_CLEANUP=0
+  echo "舊的扁平目錄已移除，服務使用 $APP_ROOT/current。"
 }
 
 if [[ "$(id -u)" -ne 0 && "${RADIO_INSTALL_PLACE_ONLY:-}" != "1" ]]; then
@@ -129,10 +199,21 @@ if [[ "$(id -u)" -ne 0 && "${RADIO_INSTALL_PLACE_ONLY:-}" != "1" ]]; then
 fi
 
 place_release
+bind_release_paths
 if [[ "${RADIO_INSTALL_PLACE_ONLY:-}" == "1" ]]; then
-  echo "current=$(readlink -f "$APP_ROOT/current")"
+  echo "deploy=$DEPLOY"
+  echo "source=$SOURCE"
+  echo "current_switched=${CURRENT_SWITCHED:-0}"
+  echo "flat_cleanup=${FLAT_CLEANUP:-0}"
+  if [[ -f "$DEPLOY/model_setup.py" ]]; then
+    "$PY" "$DEPLOY/model_setup.py" upsert-env --file "$ENVF" \
+      --set "RADIO_MODE=${MODE_ARG:-test}"
+    echo "followed_deploy=1"
+  fi
   exit 0
 fi
+
+trap 'code=$?; if [[ "${INSTALL_FINISHED:-}" == "1" ]]; then exit "$code"; fi; restore_previous; exit "$code"' ERR
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get install -y -q postgresql nginx apache2-utils openssl python3-venv git ffmpeg curl nodejs npm >/dev/null
@@ -215,6 +296,7 @@ resolved=$(run_model "$RELEASE" "$RELEASE/.venv/bin/python" \
 model_code=$?
 set -e
 if [[ "$model_code" -ne 0 ]]; then
+  echo "安裝未完成。尚未切換 current，舊目錄仍在。" >&2
   exit 4
 fi
 if [[ -z "$configured" && -n "$resolved" ]]; then
@@ -231,9 +313,9 @@ set -a
 set +a
 unset ADMIN_PASSWORD
 "$RELEASE/.venv/bin/alembic" upgrade head
-"$RELEASE/.venv/bin/python" "$RELEASE/deploy/seed_channel.py"
+"$RELEASE/.venv/bin/python" "$DEPLOY/seed_channel.py"
 if [[ "$EFFECTIVE" == "test" ]]; then
-  "$RELEASE/.venv/bin/python" "$RELEASE/deploy/seed_demo.py"
+  "$RELEASE/.venv/bin/python" "$DEPLOY/seed_demo.py"
 else
   echo "RADIO_MODE=prod，略過 seed_demo.py"
 fi
@@ -256,22 +338,33 @@ if [[ "$tls" != "none" ]]; then
   echo "TLS_MODE=${tls} 尚未支援。這次只接受 TLS_MODE=none（HTTPS 是 TK-52）。安裝未完成。" >&2
   exit 1
 fi
+switch_current
+UNIT_BACKUP=$(mktemp -d)
+HAD_UNITS=0
+for unit in radio-api radio-worker radio-web; do
+  if [[ -f "/etc/systemd/system/${unit}.service" ]]; then
+    cp -a "/etc/systemd/system/${unit}.service" "$UNIT_BACKUP/"
+    HAD_UNITS=1
+  fi
+done
 install -m 644 \
-  "$RELEASE/deploy/systemd/radio-api.service" \
-  "$RELEASE/deploy/systemd/radio-worker.service" \
-  "$RELEASE/deploy/systemd/radio-web.service" \
+  "$DEPLOY/systemd/radio-api.service" \
+  "$DEPLOY/systemd/radio-worker.service" \
+  "$DEPLOY/systemd/radio-web.service" \
   /etc/systemd/system/
-"$PY" "$RELEASE/deploy/nginx/admin_access.py" provision \
+UNITS_INSTALLED=1
+"$PY" "$DEPLOY/nginx/admin_access.py" provision \
   --env-file "$ENVF" \
   --htpasswd /etc/nginx/radio-timeline.htpasswd \
   --allow-file /etc/nginx/snippets/radio-timeline-admin-allow.conf
-install -m 644 "$RELEASE/deploy/nginx/admin-auth.conf" /etc/nginx/snippets/radio-timeline-admin-auth.conf
-install -m 644 "$RELEASE/deploy/nginx/radio-timeline.conf" /etc/nginx/sites-available/radio-timeline.conf
+install -m 644 "$DEPLOY/nginx/admin-auth.conf" /etc/nginx/snippets/radio-timeline-admin-auth.conf
+install -m 644 "$DEPLOY/nginx/radio-timeline.conf" /etc/nginx/sites-available/radio-timeline.conf
 ln -sf /etc/nginx/sites-available/radio-timeline.conf /etc/nginx/sites-enabled/radio-timeline.conf
 rm -f /etc/nginx/sites-enabled/default
 nginx -t
 systemctl daemon-reload
 systemctl enable radio-api radio-worker radio-web nginx
+SERVICES_RESTARTED=1
 systemctl restart radio-api radio-worker radio-web
 systemctl reload nginx || systemctl restart nginx
 
@@ -285,12 +378,16 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 if [[ "$ok" -ne 1 ]]; then
-  echo "服務已啟動，但是 /api/health 在 60 秒內沒有回 200。安裝未完成。" >&2
+  echo "/api/health 在 60 秒內沒有回 200。" >&2
+  restore_previous
   exit 1
 fi
 
-if ! bash "$RELEASE/deploy/selftest_stt.sh"; then
-  echo "安裝未完成：語音轉文字自檢沒有通過。" >&2
+INSTALL_FINISHED=1
+remove_flat_tree
+
+if ! bash "$DEPLOY/selftest_stt.sh"; then
+  echo "安裝未完成：語音轉文字自檢沒有通過。current 已指向新版，扁平目錄的處理已結束。" >&2
   exit 4
 fi
 

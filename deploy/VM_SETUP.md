@@ -49,7 +49,7 @@ sudo mkdir -p /opt/radio-timeline
 cd /opt/radio-timeline && sudo bash deploy/install.sh --mode test
 ```
 
-已經裝過的機器同樣在來源目錄重跑。腳本會把程式收進 `releases/{VERSION}`，服務改走 `current`。沒有 `.git` 的扁平目錄（git archive）會清掉舊的頂層檔案，只留 `releases` 與 `current`。有 `.git` 的 clone 保留工作樹。資料庫、環境檔密碼、htpasswd、`STORAGE_ROOT` 都留著。`web/.next/radio-release` 與 `VERSION` 一致時沿用已建置前端，只在缺少 `next` 時補 `npm ci`；沒有這個標記（git archive）仍會建置前端。
+已經裝過的機器同樣在來源目錄重跑。腳本會把程式收進 `releases/{VERSION}`。`current` 要等 unit 寫好、準備重啟時才指向新版。health 通過之後，沒有 `.git` 的扁平目錄才清掉舊的頂層檔案。有 `.git` 的 clone 保留工作樹。中途失敗會把 `current` 與 unit 還原，扁平目錄留著，並說明服務仍用舊版。資料庫、環境檔密碼、htpasswd、`STORAGE_ROOT` 都留著。`web/.next/radio-release` 與 `VERSION` 一致時沿用已建置前端，只在缺少 `next` 時補 `npm ci`；沒有這個標記（git archive）仍會建置前端。
 
 `install.sh` 可重跑：安裝套件（含 apache2-utils）、建立 radio 帳號與目錄、環境檔（已存在的鍵不覆寫；缺少的 `ADMIN_USER`／`ADMIN_PASSWORD`／`ADMIN_ALLOW_CIDRS`／`IMPORT_ALLOWED_BASES`／`RADIO_MODE`／`MODEL_DIR`／`TRANSCRIBE_MODEL_PATH`／`TRANSCRIBE_CONCURRENCY` 會補上，密碼不輪替、不印出）、PostgreSQL 帳號與資料庫（不刪既有庫）、`.venv`（`uv sync --frozen --extra worker`，含 faster-whisper）、`alembic upgrade head`、`seed_channel.py`（`seed_demo.py` 只在 test）、模型、Nginx（目前只做 `TLS_MODE=none`）、安裝 unit 並重啟服務、等 `/api/health` 200、語音轉文字自檢。`radio-backup.timer` 這次只預留，不安裝。`radio-api` 與 `radio-worker` 都以 `radio` 執行。弱密碼與 CIDR 拒絕是 TK-52。
 

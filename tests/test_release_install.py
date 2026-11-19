@@ -1,6 +1,7 @@
 """T-064 發行包內容；T-066 模型缺失或損壞時 install 結束碼 4。"""
 
 import os
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -111,9 +112,12 @@ def test_place_keeps_external_source_and_folds_flat_tree(tmp_path: Path) -> None
     assert proc.returncode == 0, proc.stderr
     release = flat / "releases" / "0.9.0"
     assert (release / "KEEP.txt").read_text(encoding="utf-8") == "keep\n"
-    assert not (flat / "KEEP.txt").exists()
+    assert (flat / "KEEP.txt").read_text(encoding="utf-8") == "keep\n"
     assert not (release / "releases").exists()
-    assert (flat / "current").resolve() == release.resolve()
+    assert not (flat / "current").exists()
+    assert f"deploy={release / 'deploy'}" in proc.stdout
+    assert "current_switched=0" in proc.stdout
+    assert "flat_cleanup=1" in proc.stdout
 
     source = tmp_path / "src"
     (source / "deploy").mkdir(parents=True)
@@ -127,7 +131,9 @@ def test_place_keeps_external_source_and_folds_flat_tree(tmp_path: Path) -> None
     assert proc.returncode == 0, proc.stderr
     assert (source / "KEEP.txt").read_text(encoding="utf-8") == "src\n"
     assert (app / "releases" / "0.9.0" / "KEEP.txt").read_text(encoding="utf-8") == "src\n"
-    assert (app / "current").resolve() == (app / "releases" / "0.9.0").resolve()
+    assert not (app / "current").exists()
+    assert f"deploy={app / 'releases' / '0.9.0' / 'deploy'}" in proc.stdout
+    assert "flat_cleanup=0" in proc.stdout
 
     clone = tmp_path / "clone"
     (clone / "deploy").mkdir(parents=True)
@@ -143,6 +149,46 @@ def test_place_keeps_external_source_and_folds_flat_tree(tmp_path: Path) -> None
     assert (clone / ".git").is_dir()
     assert (clone / "releases" / "0.9.0" / "KEEP.txt").read_text(encoding="utf-8") == "clone\n"
     assert not (clone / "releases" / "0.9.0" / ".git").exists()
+    assert not (clone / "current").exists()
+    assert "flat_cleanup=0" in proc.stdout
+
+
+def test_flat_archive_uses_release_deploy_after_place(tmp_path: Path) -> None:
+    """扁平 git archive 從自己的 install.sh 跑，place 之後改用 release 裡的腳本。"""
+    flat = tmp_path / "opt" / "radio-timeline"
+    (flat / "deploy").mkdir(parents=True)
+    shutil.copy(ROOT / "deploy" / "install.sh", flat / "deploy" / "install.sh")
+    shutil.copy(ROOT / "deploy" / "model_setup.py", flat / "deploy" / "model_setup.py")
+    (flat / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+    (flat / "KEEP.txt").write_text("archive\n", encoding="utf-8")
+    envf = tmp_path / "env"
+    envf.write_text("ADMIN_PASSWORD=keep-secret\n", encoding="utf-8")
+    env = os.environ.copy()
+    env.update({
+        "RADIO_INSTALL_PLACE_ONLY": "1",
+        "RADIO_APP_ROOT": str(flat),
+        "RADIO_ENV_FILE": str(envf),
+    })
+    env.pop("RADIO_INSTALL_SOURCE", None)
+    proc = subprocess.run(
+        ["bash", str(flat / "deploy" / "install.sh"), "--mode", "test"],
+        cwd=flat, env=env, capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    release = flat / "releases" / "0.9.0"
+    text = proc.stdout
+    assert f"deploy={release / 'deploy'}" in text
+    assert f"source={release}" in text
+    assert "followed_deploy=1" in text
+    assert "current_switched=0" in text
+    assert "flat_cleanup=1" in text
+    assert (flat / "KEEP.txt").read_text(encoding="utf-8") == "archive\n"
+    assert (flat / "deploy" / "model_setup.py").is_file()
+    assert (release / "deploy" / "model_setup.py").is_file()
+    assert not (flat / "current").exists()
+    saved = envf.read_text(encoding="utf-8")
+    assert "ADMIN_PASSWORD=keep-secret" in saved
+    assert "RADIO_MODE=test" in saved
 
 
 def test_upsert_does_not_replace_secrets(tmp_path: Path) -> None:
