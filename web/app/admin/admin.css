@@ -119,6 +119,10 @@
   min-height: 2.6rem;
 }
 
+.source-paths input {
+  min-width: 28rem;
+}
+
 .admin-shell button {
   cursor: pointer;
   background: #e2e8f0;

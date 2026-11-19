@@ -77,6 +77,7 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: "channel.update", label: "修改頻道" },
   { value: "channel.delete", label: "刪除頻道" },
   { value: "settings.retention.update", label: "修改保留天數" },
+  { value: "settings.import_source.update", label: "修改錄音來源" },
   { value: "transcription.edit", label: "修改逐字稿" },
   { value: "transcription.retry", label: "手動重試轉錄" },
   { value: "import.manual_trigger", label: "手動匯入" },
@@ -145,6 +146,39 @@ export function updateChannel(
 
 export function deleteChannel(id: string): Promise<void> {
   return adminFetch(`/api/admin/channels/${id}`, { method: "DELETE" });
+}
+
+export type ImportRootStatus = {
+  path: string;
+  exists: boolean;
+  readable: boolean;
+  last_scan_at: string | null;
+  last_job_status: string | null;
+  last_job_counts: {
+    files_seen: number;
+    files_imported: number;
+    files_skipped: number;
+    files_failed: number;
+  } | null;
+};
+
+export type ImportSource = {
+  import_roots: string[];
+  source: "db" | "env";
+  allowed_bases: string[];
+  import_timezone: string;
+  roots: ImportRootStatus[];
+};
+
+export function fetchImportSource(): Promise<ImportSource> {
+  return adminFetch("/api/admin/settings/import-source");
+}
+
+export function saveImportSource(body: {
+  import_roots?: string[];
+  import_timezone?: string;
+}): Promise<ImportSource> {
+  return adminFetch("/api/admin/settings/import-source", jsonInit("PUT", body));
 }
 
 export function fetchRetention(): Promise<Retention> {

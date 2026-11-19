@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/admin/channels", label: "頻道", testid: "nav-channels" },
   { href: "/admin/transcriptions", label: "轉錄", testid: "nav-transcriptions" },
   { href: "/admin/retention", label: "保留天數", testid: "nav-retention" },
+  { href: "/admin/import-source", label: "錄音來源", testid: "nav-import-source" },
   { href: "/admin/imports", label: "匯入紀錄", testid: "nav-imports" },
   { href: "/admin/audit", label: "操作紀錄", testid: "nav-audit" },
 ];
