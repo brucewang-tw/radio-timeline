@@ -1,6 +1,7 @@
-"""T-032：health 正常 ok；磁碟 ≥85% warn；DB 斷 503。"""
+"""T-032：health 正常 ok；磁碟 ≥85% warn；DB 斷 503。T-067：version 與 VERSION 一致。"""
 import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete
@@ -10,6 +11,8 @@ from api.app.db import get_session
 from api.app.main import app
 from api.app.models import ImportJob, Transcription, TranscriptionSegment
 from api.tests.factory import channel, recording
+
+ROOT = Path(__file__).resolve().parents[2]
 
 TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -32,6 +35,7 @@ def test_T032_ok_queue_and_last_import(client, db_session, monkeypatch):
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "ok" and body["db"] == "ok"
+    assert body["version"] == (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     assert body["disk_used_pct"] == 42.1
     assert body["queue"] == {"pending": 1, "failed": 1}
     assert body["last_import_at"] == "2099-01-01T00:05:30Z"
@@ -62,8 +66,38 @@ def test_health_db_down_503(monkeypatch):
     assert r.status_code == 503
     body = r.json()
     assert body["status"] == "error" and body["db"] == "error"
+    assert body["version"] == (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     assert body["disk_used_pct"] == 42.1
     assert body["queue"] is None and body["last_import_at"] is None
+
+
+def test_T067_health_version_matches_version_file(client, monkeypatch):
+    monkeypatch.setattr("api.app.routes.health.disk_used_pct", lambda: 42.1)
+    expected = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    assert r.json()["version"] == expected == "0.9.0"
+    assert set(r.json()) == {
+        "status", "version", "db", "disk_used_pct", "queue", "last_import_at",
+    }
+
+
+def test_T067_missing_version_file_is_unknown(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("api.app.routes.health.disk_used_pct", lambda: 42.1)
+    monkeypatch.setattr("api.app.routes.health._VERSION_FILE", tmp_path / "VERSION")
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    assert r.json()["version"] == "unknown"
+
+
+def test_T067_blank_version_file_is_unknown(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("api.app.routes.health.disk_used_pct", lambda: 42.1)
+    path = tmp_path / "VERSION"
+    path.write_text("  \n", encoding="utf-8")
+    monkeypatch.setattr("api.app.routes.health._VERSION_FILE", path)
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    assert r.json()["version"] == "unknown"
 
 
 def test_unknown_route_unified_error():
