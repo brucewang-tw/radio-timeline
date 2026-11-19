@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 User=radio
 Group=radio
-WorkingDirectory=/opt/radio-timeline/web
+WorkingDirectory=/opt/radio-timeline/current/web
 Environment=NODE_ENV=production
 Environment=API_ORIGIN=http://127.0.0.1:8000
 ExecStart=/usr/bin/npx --no-install next start -H 127.0.0.1 -p 3000

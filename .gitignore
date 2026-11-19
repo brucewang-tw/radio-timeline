@@ -10,6 +10,8 @@ web/.next/
 web/out/
 *.mp3
 !tests/fixtures/export/**/*.mp3
+!deploy/stt-selftest.mp3
+dist/
 *.tmp
 *.part
 *.htpasswd

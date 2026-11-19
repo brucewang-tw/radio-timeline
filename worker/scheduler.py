@@ -32,8 +32,10 @@ def build_transcription_worker(factory, cfg: WorkerSettings):
     from worker.transcribe.engine import build_engine
     from worker.transcribe.worker import TranscriptionWorker
 
-    return TranscriptionWorker(factory, build_engine(cfg.transcribe_engine, cfg.transcribe_model),
-                               cfg.storage_root, concurrency=cfg.transcribe_concurrency)
+    model, download_root = cfg.engine_target()
+    engine = build_engine(cfg.transcribe_engine, model, download_root=download_root)
+    return TranscriptionWorker(factory, engine, cfg.storage_root,
+                               concurrency=cfg.transcribe_concurrency)
 
 
 def transcribe_tick(worker):

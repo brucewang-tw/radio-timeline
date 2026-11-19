@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 from worker.transcribe.engine import (
     RawSegment,
@@ -13,11 +14,19 @@ from worker.transcribe.engine import (
 )
 
 
+def _engine_name(model: str) -> str:
+    """本機目錄只用最後一段，避免完整路徑超出 transcriptions.engine（64）。"""
+    label = model.strip()
+    if "/" in label or label.startswith("."):
+        label = Path(label).name or label
+    return f"faster-whisper:{label}"[:64]
+
+
 class FasterWhisperEngine(TranscriptionEngine):
     def __init__(self, model: str = "small", device: str = "cpu", compute_type: str = "int8",
                  language: str = "zh", cpu_threads: int = 0, download_root: str | None = None):
         self.model_name = model
-        self.name = f"faster-whisper:{model}"
+        self.name = _engine_name(model)
         self._device, self._compute_type = device, compute_type
         self._language, self._cpu_threads = language, cpu_threads
         self._download_root = download_root

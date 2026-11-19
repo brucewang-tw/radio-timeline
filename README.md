@@ -55,7 +55,11 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 
 ## 部署與更新（TK-25）
 
-安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、IMPORT_ALLOWED_BASES、STORAGE_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_CONCURRENCY=1、HF_HOME、管理端見下節），改完 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。`radio-api` 與 `radio-worker` 都以 `radio` 使用者執行，所以匯入目錄要讓 `radio` 可讀。
+安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。服務跑在 `/opt/radio-timeline/current`。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、IMPORT_ALLOWED_BASES、STORAGE_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_MODEL_PATH、MODEL_DIR、RADIO_MODE、TRANSCRIBE_CONCURRENCY=1、HF_HOME、管理端見下節），改完 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。`radio-api` 與 `radio-worker` 都以 `radio` 使用者執行，所以匯入目錄要讓 `radio` 可讀。
+
+發行包：`bash deploy/build_release.sh` 產出 `dist/radio-timeline-0.9.0.tar.gz`（程式、`uv.lock`、已建置前端、`deploy/`、`VERSION`、`CHANGELOG.md`、`deploy/stt-selftest.mp3`）。`--with-model` 另產 `radio-timeline-0.9.0-offline.tar.gz`，多含 `models/faster-whisper-small/`。在 VM 上解開後執行 `sudo bash .../deploy/install.sh --mode test`。`--mode prod` 不種示範資料。
+
+git archive 或已經用扁平目錄裝在 `/opt/radio-timeline` 的機器，不必先打包：在來源目錄 `sudo bash deploy/install.sh --mode test`。腳本會改成 `releases/{VERSION}` 加 `current`，保留資料庫、環境檔已有密碼、htpasswd 與 `STORAGE_ROOT`。`TRANSCRIBE_MODEL_PATH` 有值時，worker 用這個目錄，不再用 `TRANSCRIBE_MODEL` 的名稱。自檢腳本是 `deploy/selftest_stt.sh`。
 
 ## 管理端存取（TK-32，F-016）
 
@@ -78,27 +82,32 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 - 匯入來源（TK-45）：`GET`／`PUT /api/admin/settings/import-source`。`settings.import_roots` 是 json 字串陣列，有非空值就蓋過 `IMPORT_ROOTS`；`settings.import_timezone` 是 json 字串，預設 `UTC`，只允許 `UTC` 與 `Asia/Taipei`，只影響 airband。舊版路徑仍固定台北時間。`IMPORT_ALLOWED_BASES`（冒號或逗號分隔，預設 `/audio`）限定可寫入的絕對路徑；路徑經 realpath 後必須落在某個基底上，而且當時要存在、可讀。否則 400，設定不變。成功的 PUT 寫 `settings.import_source.update`，不自動掃描、也不掛載。排程、`POST /api/admin/import-jobs` 與 `import-once` 都讀這組設定。可讀性以行程使用者檢查；api 與 worker 都是 `radio`。
 - 匯入紀錄（TK-37）：`GET /api/admin/import-jobs?page=1&page_size=50`（`page_size` ≤ 200）。`POST /api/admin/import-jobs` 依上面的來源設定手動跑一輪（202）；已有 `running` 回 409。成功觸發寫 `import.manual_trigger`。
 - 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。轉錄頁改句子時仍讀公開的逐字稿內容。公開河道頁不變。
-- 監控（TK-41／TK-50）：`GET /api/health` 回 `version`、`db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`。`version` 讀專案根目錄 `VERSION`（目前 `0.9.0`）；檔案不在或讀不到時為 `unknown`，health 仍回應。`git archive` 會帶上 `VERSION`，`install.sh` 安裝整個程式目錄到 `/opt/radio-timeline`。磁碟 ≥ 85% 時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘再查一次磁碟，達門檻寫 warn 到 journald（`journalctl -u radio-api -u radio-worker -u radio-web`）。沒有接 email／LINE 等外部告警。變更摘要見根目錄 `CHANGELOG.md`。
+- 監控（TK-41／TK-50）：`GET /api/health` 回 `version`、`db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`。`version` 讀該版目錄的 `VERSION`（目前 `0.9.0`）；檔案不在或讀不到時為 `unknown`，health 仍回應。磁碟 ≥ 85% 時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘再查一次磁碟，達門檻寫 warn 到 journald（`journalctl -u radio-api -u radio-worker -u radio-web`）。沒有接 email／LINE 等外部告警。變更摘要見根目錄 `CHANGELOG.md`。
 
 ### 手動更新
 
 ```bash
+# 發行包：
+bash deploy/build_release.sh
+sudo tar -xzf dist/radio-timeline-0.9.0.tar.gz -C /tmp
+sudo bash /tmp/radio-timeline-0.9.0/deploy/install.sh --mode test
+
+# 或在既有／git archive 的來源目錄（會收成 releases/+current）：
 cd /opt/radio-timeline
-sudo git pull                          # 或以 git archive 覆蓋程式碼
-sudo bash deploy/install.sh            # 會做 uv sync、alembic upgrade head、seed、npm ci/build、重啟三服務
-# 只想手動跑其中幾步：
-sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; .venv/bin/alembic upgrade head'
+sudo bash deploy/install.sh --mode test
+sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; /opt/radio-timeline/current/.venv/bin/alembic upgrade head'
 sudo systemctl restart radio-api radio-worker radio-web
 curl -s localhost/api/health            # 應回 200
+bash /opt/radio-timeline/current/deploy/selftest_stt.sh
 ```
 
 ### 營運指令（VM 上）
 
 ```bash
 # 環境檔是 600 root，所以由 root 讀取後以 radio 身分執行：
-sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; cd /opt/radio-timeline; runuser -u radio -- env DATABASE_URL="$DATABASE_URL" IMPORT_ROOTS="$IMPORT_ROOTS" STORAGE_ROOT="$STORAGE_ROOT" HF_HOME="$HF_HOME" .venv/bin/python -m worker import-once'
+sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; cd /opt/radio-timeline/current; runuser -u radio -- env DATABASE_URL="$DATABASE_URL" IMPORT_ROOTS="$IMPORT_ROOTS" STORAGE_ROOT="$STORAGE_ROOT" HF_HOME="$HF_HOME" .venv/bin/python -m worker import-once'
 # 立刻清一輪過期音訊（每天 03:00 台北時間也會由 radio-worker 自動跑）：
-sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; cd /opt/radio-timeline; runuser -u radio -- env DATABASE_URL="$DATABASE_URL" STORAGE_ROOT="$STORAGE_ROOT" .venv/bin/python -m worker purge-once'
+sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; cd /opt/radio-timeline/current; runuser -u radio -- env DATABASE_URL="$DATABASE_URL" STORAGE_ROOT="$STORAGE_ROOT" .venv/bin/python -m worker purge-once'
 # retry 同理：python -m worker retry <transcription_id> [--force]
 curl -s localhost/api/health
 journalctl -u radio-api -u radio-worker -u radio-web -f
