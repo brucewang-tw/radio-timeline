@@ -29,8 +29,11 @@ class ProvisionError(Exception):
     pass
 
 
-def allow_directives(raw: str) -> list[str]:
-    """逗號分隔的 IP／CIDR → `allow ...;`。拒絕空白、控制字元、預設路由。"""
+def allow_directives(raw: str, *, permit_default_route: bool = False) -> list[str]:
+    """逗號分隔的 IP／CIDR → `allow ...;`。拒絕空白、控制字元。
+
+    預設拒絕 0.0.0.0/0 與 ::/0。test 模式安裝要繼續時才允許。
+    """
     parts = [part.strip() for part in raw.split(",") if part.strip()]
     if not parts:
         raise ValueError("ADMIN_ALLOW_CIDRS is empty")
@@ -47,7 +50,7 @@ def allow_directives(raw: str) -> list[str]:
         except ValueError as exc:
             raise ValueError(f"invalid ADMIN_ALLOW_CIDRS entry: {part}") from exc
         if net is not None:
-            if net.prefixlen == 0:
+            if net.prefixlen == 0 and not permit_default_route:
                 raise ValueError("ADMIN_ALLOW_CIDRS must not be a default route")
             rendered = str(net)
         lines.append(f"allow {rendered};")
@@ -191,8 +194,8 @@ def write_htpasswd(path: Path, user: str, password: str) -> None:
         raise ProvisionError("htpasswd verify failed")
 
 
-def write_allow_file(path: Path, cidrs: str) -> None:
-    lines = allow_directives(cidrs)
+def write_allow_file(path: Path, cidrs: str, *, permit_default_route: bool = False) -> None:
+    lines = allow_directives(cidrs, permit_default_route=permit_default_route)
     body = (
         "# Generated from ADMIN_ALLOW_CIDRS by deploy/install.sh. Do not edit.\n"
         + "\n".join(lines)
@@ -201,7 +204,13 @@ def write_allow_file(path: Path, cidrs: str) -> None:
     _write_secret_file(path, body, 0o644)
 
 
-def provision(env_file: Path, htpasswd: Path, allow_file: Path) -> dict[str, bool | str]:
+def provision(
+    env_file: Path,
+    htpasswd: Path,
+    allow_file: Path,
+    *,
+    permit_default_route: bool = False,
+) -> dict[str, bool | str]:
     if not env_file.is_file():
         raise ProvisionError(f"env file not found: {env_file}")
     values = parse_env(env_file.read_text())
@@ -216,7 +225,7 @@ def provision(env_file: Path, htpasswd: Path, allow_file: Path) -> dict[str, boo
     if not cidrs:
         cidrs = DEFAULT_ADMIN_ALLOW_CIDRS
         updates["ADMIN_ALLOW_CIDRS"] = cidrs
-    allow_directives(cidrs)
+    allow_directives(cidrs, permit_default_route=permit_default_route)
     password = values.get("ADMIN_PASSWORD", "")
     generated = False
     if not password:
@@ -228,7 +237,7 @@ def provision(env_file: Path, htpasswd: Path, allow_file: Path) -> dict[str, boo
     else:
         os.chmod(env_file, 0o600)
     write_htpasswd(htpasswd, user, password)
-    write_allow_file(allow_file, cidrs)
+    write_allow_file(allow_file, cidrs, permit_default_route=permit_default_route)
     if generated:
         print("ADMIN_PASSWORD 原本沒有，已寫入環境檔（不印出內容）", file=sys.stderr)
     else:
@@ -246,13 +255,19 @@ def cli(argv: list[str] | None = None) -> int:
     prov.add_argument("--env-file", required=True, type=Path)
     prov.add_argument("--htpasswd", required=True, type=Path)
     prov.add_argument("--allow-file", required=True, type=Path)
+    prov.add_argument("--permit-default-route", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.cmd == "render":
             for line in allow_directives(args.cidrs):
                 print(line)
             return 0
-        provision(args.env_file, args.htpasswd, args.allow_file)
+        provision(
+            args.env_file,
+            args.htpasswd,
+            args.allow_file,
+            permit_default_route=args.permit_default_route,
+        )
     except (ProvisionError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
