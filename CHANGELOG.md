@@ -1,0 +1,26 @@
+# 變更紀錄
+
+產品版本以根目錄 `VERSION` 為準，採用語意化版本。這裡從 M8、M9 開始記；更早的 A 版沒有獨立版號。
+
+## 0.9.0 — 2026-11-19
+
+### M8 航空頻匯入
+
+- 掃描路徑 `{頻率目錄}/YYYY/MM/DD/{template}_{日期}_{時間}.mp3` 走 airband。頻率目錄 6 位除以 1000、7 位除以 10000。template 可含底線與中文。檔名時間讀 `settings.import_timezone`（預設 UTC，可改 Asia/Taipei）。
+- 舊版 `{YYYY}/{MM}/{DD}/{channel_key}_{日期}_{時間}.mp3` 維持台北時間，不改已經寫入的 `started_at`。
+- 掃描到尚未建檔的有效頻道會自動建立並上線。已停用的頻道不改名、不重新啟用。已啟用的頻道不覆寫。
+- `GET`／`PUT /api/admin/settings/import-source`：匯入根目錄與 airband 時區。路徑必須在 `IMPORT_ALLOWED_BASES` 內，而且當時存在、可讀。儲存不掃描、不掛載。
+- 管理頁「錄音來源」。
+- `tests/fixtures/export/` 可跑完整匯入（6 位、7 位、中文、共用 template）。
+
+### M9 測試資料與版本
+
+- `channels.is_test`、`recordings.is_test`。既有 `demo/` 錄音在 migration 時標成測試資料；共用示範頻道不標。
+- `GET`／`DELETE /api/admin/test-data` 與 `python -m worker test-data`。刪除必須帶 `confirm` 為 `DELETE-TEST-DATA`。只刪測試錄音、逐字稿、句子與儲存區複本；匯入目錄原檔與 `is_test=false` 不動。測試頻道要等沒有任何錄音才刪。
+- 管理頁「測試資料」顯示筆數。送出前必須輸入 `DELETE-TEST-DATA`；完成後顯示刪除筆數。
+- 根目錄 `VERSION` 與本紀錄。`GET /api/health` 增加 `version`（讀不到 `VERSION` 時為 `unknown`，health 仍照常回應）。
+- 既有 Alembic migration 可在空資料庫 `upgrade head`、`downgrade base`、再 `upgrade head`。
+
+### 修正
+
+- htpasswd 明文檢查只看每一行的雜湊欄。帳號與密碼相同不再被誤判為明文；雜湊不是 bcrypt 或 apr1 仍會拒絕。
