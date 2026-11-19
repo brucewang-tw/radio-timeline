@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from api.tests.factory import channel, recording
 
 FORBIDDEN = {"source_path", "storage_key", "content_hash", "last_error", "status",
-             "file_size", "file_mtime", "import_job_id", "retry_count", "full_text"}
+             "file_size", "file_mtime", "import_job_id", "retry_count", "full_text", "is_test"}
 
 
 def _clear_channels(s):

@@ -7,6 +7,7 @@
   source_path 前綴 demo/ 辨識，ON CONFLICT 更新；每次以「現在」重置 started_at，
   讓預設「最近 6 小時」看得見。segments 每次刪除後重建。
 - 需先跑 deploy/seed_channel.py（依 channel_key 找頻道；找不到的頻道略過）。
+- 這些錄音 is_test=true。共用的預建頻道不是專屬測試頻道，不標 is_test。
 
 用法：DATABASE_URL=... uv run python deploy/seed_demo.py
 """
@@ -52,14 +53,15 @@ def _hash(key: str) -> str:
 UPSERT_REC = text(
     """
     INSERT INTO recordings (channel_id, source_type, source_path, file_size, file_mtime,
-        content_hash, storage_key, started_at, ended_at, duration_ms, status, audio_present)
+        content_hash, storage_key, started_at, ended_at, duration_ms, status, audio_present,
+        is_test)
     VALUES (:channel_id, 'demo', :source_path, 0, :started_at, :content_hash, :storage_key,
-        :started_at, :ended_at, :duration_ms, 'ready', false)
+        :started_at, :ended_at, :duration_ms, 'ready', false, true)
     ON CONFLICT (content_hash) DO UPDATE SET
         channel_id = EXCLUDED.channel_id, source_path = EXCLUDED.source_path,
         file_mtime = EXCLUDED.file_mtime, started_at = EXCLUDED.started_at,
         ended_at = EXCLUDED.ended_at, duration_ms = EXCLUDED.duration_ms,
-        status = 'ready', audio_present = false, updated_at = now()
+        status = 'ready', audio_present = false, is_test = true, updated_at = now()
     RETURNING id
     """
 )
