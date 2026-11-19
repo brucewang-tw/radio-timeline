@@ -1,5 +1,5 @@
 """python -m worker {import-once|transcribe-once|purge-once|run|transcribe-sample <file>|
-                    retry <transcription_id> [--force]}"""
+                    retry <transcription_id> [--force]|test-data list|test-data purge [--yes]}"""
 
 import argparse
 import json
@@ -19,15 +19,19 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m worker")
     p.add_argument("command",
                    choices=["import-once", "transcribe-once", "purge-once", "run",
-                            "transcribe-sample", "retry"])
-    p.add_argument("file", nargs="?", help="transcribe-sample 的檔案；retry 的 transcription id")
+                            "transcribe-sample", "retry", "test-data"])
+    p.add_argument("file", nargs="?",
+                   help="sample 檔案、retry 的 id，或 test-data 的 list／purge")
     p.add_argument("--force", action="store_true", help="retry 已 completed 的項目（會覆寫結果）")
+    p.add_argument("--yes", action="store_true", help="test-data purge 時真的刪除")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.command == "transcribe-sample":
         if not a.file:
             p.error("transcribe-sample 需要 <file>")
         return transcribe_sample(a.file)
+    if a.command == "test-data":
+        return test_data_command(a.file, a.yes)
     cfg = WorkerSettings.from_env()
     if a.command == "retry":
         if not a.file:
@@ -63,6 +67,31 @@ def main(argv=None) -> int:
         return 0
     build_scheduler(cfg).start()
     return 0
+
+
+def test_data_command(action: str | None, yes: bool) -> int:
+    """list 與未加 --yes 的 purge 只列出。purge --yes 才刪除。結束碼 0／1／2。"""
+    if action not in {"list", "purge"}:
+        print("test-data 需要 list 或 purge", file=sys.stderr)
+        return 2
+    try:
+        cfg = WorkerSettings.from_env()
+        factory = sessionmaker(create_engine(cfg.database_url))
+        from api.app.test_data import purge, summarize
+
+        with factory() as session:
+            if action == "list" or not yes:
+                print(json.dumps(summarize(session, cfg.storage_root), ensure_ascii=False))
+                if action == "purge":
+                    print("未加 --yes，未刪除", file=sys.stderr)
+                return 0
+            result = purge(session, cfg.storage_root, actor="cli")
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        logging.getLogger("radio.test_data").exception("test-data failed")
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
 
 
 def transcribe_sample(path: str) -> int:

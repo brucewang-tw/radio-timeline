@@ -82,6 +82,7 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: "transcription.retry", label: "手動重試轉錄" },
   { value: "import.manual_trigger", label: "手動匯入" },
   { value: "recording.audio_purged", label: "清除音訊" },
+  { value: "test_data.purge", label: "清除測試資料" },
 ];
 
 async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {

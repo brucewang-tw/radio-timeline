@@ -54,6 +54,10 @@ class Channel(Base):  # Spec 4.1
     description: Mapped[str | None] = mapped_column(Text)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    # 測試／示範專用頻道。一鍵刪除只在該頻道已無任何錄音時才刪除。
+    is_test: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -96,6 +100,9 @@ class Recording(Base):  # Spec 4.2
         Boolean, nullable=False, server_default=text("true")
     )
     audio_purged_at: Mapped[datetime | None] = mapped_column(TZ)
+    is_test: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     import_job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("import_jobs.id")
     )
