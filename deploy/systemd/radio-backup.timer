@@ -1,0 +1,11 @@
+[Unit]
+Description=radio-timeline daily backup at 04:00 Asia/Taipei
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Timezone=Asia/Taipei
+Persistent=true
+Unit=radio-backup.service
+
+[Install]
+WantedBy=timers.target

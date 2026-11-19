@@ -13,7 +13,8 @@
 #
 # --mode test|prod：只在 RADIO_MODE 還沒有值時寫入。test 才執行 seed_demo.py。
 # 沒有帶 --mode 時，新環境的 RADIO_MODE 是 test（與舊版一律種示範資料相同）。
-# TLS_MODE：none、selfsigned、custom。letsencrypt 尚未支援。radio-backup.timer 只預留（TK-53）。
+# TLS_MODE：none、selfsigned、custom。letsencrypt 尚未支援。
+# radio-backup.timer 每日 04:00（Asia/Taipei）備份，保留 BACKUP_KEEP 份。
 # 正式模式在切換 current 之前拒絕弱密碼與 0.0.0.0/0、::/0。test 模式只警告。
 set -euo pipefail
 
@@ -167,11 +168,18 @@ restore_previous() {
   fi
   if [[ "${UNITS_INSTALLED:-}" == "1" ]]; then
     if [[ "${HAD_UNITS:-}" == "1" ]]; then
-      cp -a "$UNIT_BACKUP"/*.service /etc/systemd/system/
+      cp -a "$UNIT_BACKUP"/* /etc/systemd/system/
+      for unit in radio-backup.service radio-backup.timer; do
+        if [[ ! -e "$UNIT_BACKUP/$unit" ]]; then
+          rm -f "/etc/systemd/system/$unit"
+        fi
+      done
     else
       rm -f /etc/systemd/system/radio-api.service \
         /etc/systemd/system/radio-worker.service \
-        /etc/systemd/system/radio-web.service
+        /etc/systemd/system/radio-web.service \
+        /etc/systemd/system/radio-backup.service \
+        /etc/systemd/system/radio-backup.timer
     fi
     systemctl daemon-reload || true
     if [[ "${SERVICES_RESTARTED:-}" == "1" && "${HAD_UNITS:-}" == "1" ]]; then
@@ -268,6 +276,8 @@ TLS_MODE=none
 TLS_CERT_PATH=/etc/radio-timeline/tls/radio-timeline.crt
 TLS_KEY_PATH=/etc/radio-timeline/tls/radio-timeline.key
 TLS_DOMAIN=radio-timeline
+BACKUP_ROOT=/var/backups/radio-timeline
+BACKUP_KEEP=14
 TZ=Asia/Taipei
 EOF
   unset pw
@@ -286,7 +296,9 @@ chown root:root "$ENVF"
   --set "TLS_MODE=none" \
   --set "TLS_CERT_PATH=/etc/radio-timeline/tls/radio-timeline.crt" \
   --set "TLS_KEY_PATH=/etc/radio-timeline/tls/radio-timeline.key" \
-  --set "TLS_DOMAIN=radio-timeline"
+  --set "TLS_DOMAIN=radio-timeline" \
+  --set "BACKUP_ROOT=/var/backups/radio-timeline" \
+  --set "BACKUP_KEEP=14"
 
 EFFECTIVE=$(sed -n 's/^RADIO_MODE=//p' "$ENVF" | head -n 1)
 if [[ "$EFFECTIVE" != "test" && "$EFFECTIVE" != "prod" ]]; then
@@ -393,9 +405,10 @@ fi
 switch_current
 UNIT_BACKUP=$(mktemp -d)
 HAD_UNITS=0
-for unit in radio-api radio-worker radio-web; do
-  if [[ -f "/etc/systemd/system/${unit}.service" ]]; then
-    cp -a "/etc/systemd/system/${unit}.service" "$UNIT_BACKUP/"
+for unit in radio-api.service radio-worker.service radio-web.service \
+    radio-backup.service radio-backup.timer; do
+  if [[ -f "/etc/systemd/system/${unit}" ]]; then
+    cp -a "/etc/systemd/system/${unit}" "$UNIT_BACKUP/"
     HAD_UNITS=1
   fi
 done
@@ -403,6 +416,8 @@ install -m 644 \
   "$DEPLOY/systemd/radio-api.service" \
   "$DEPLOY/systemd/radio-worker.service" \
   "$DEPLOY/systemd/radio-web.service" \
+  "$DEPLOY/systemd/radio-backup.service" \
+  "$DEPLOY/systemd/radio-backup.timer" \
   /etc/systemd/system/
 UNITS_INSTALLED=1
 permit=()
@@ -449,5 +464,6 @@ if ! bash "$DEPLOY/selftest_stt.sh"; then
   exit 4
 fi
 
-echo "步驟 10：radio-backup.timer 預留，實體腳本是 TK-53，這次不安裝。"
+systemctl enable --now radio-backup.timer
+echo "已啟用 radio-backup.timer（每日 04:00 Asia/Taipei，保留 BACKUP_KEEP 份）。"
 echo "install done: version $(tr -d '[:space:]' < "$RELEASE/VERSION") mode ${EFFECTIVE}"
