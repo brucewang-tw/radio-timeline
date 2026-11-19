@@ -99,11 +99,20 @@ def tls_problem(values: dict[str, str]) -> str | None:
     return f"TLS_MODE={mode} 無法辨識。"
 
 
-def effective_mode(values: dict[str, str], mode_arg: str) -> str:
+def resolve_mode(values: dict[str, str], mode_arg: str) -> tuple[str, str | None]:
+    """回傳實際生效的模式。明確 --mode 與環境檔衝突時不選邊、不降級。"""
     existing = values.get("RADIO_MODE", "").strip()
+    requested = mode_arg.strip()
+    if requested and existing and requested != existing:
+        message = (
+            f"--mode {requested} 與環境檔 RADIO_MODE={existing} 不同，已停止，沒有改動。"
+            "請修改環境檔的 RADIO_MODE，或不帶 --mode 以沿用環境檔。"
+            "不會自動覆寫 RADIO_MODE。"
+        )
+        return "", message
     if existing:
-        return existing
-    return (mode_arg or "test").strip() or "test"
+        return existing, None
+    return requested or "test", None
 
 
 def evaluate(
@@ -112,7 +121,9 @@ def evaluate(
     weak: set[str],
     htpasswd: Path | None = None,
 ) -> tuple[int, list[str]]:
-    mode = effective_mode(values, mode_arg)
+    mode, conflict = resolve_mode(values, mode_arg)
+    if conflict:
+        return 1, [conflict]
     user = values.get("ADMIN_USER", "").strip() or "admin"
     password = values.get("ADMIN_PASSWORD", "")
     problems = password_problems(user, password, weak)
@@ -141,7 +152,7 @@ def evaluate(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="檢查管理密碼、來源網段與 TLS 模式")
     parser.add_argument("--env-file", type=Path, required=True)
-    parser.add_argument("--mode", default="test")
+    parser.add_argument("--mode", default="")
     parser.add_argument("--htpasswd", type=Path)
     args = parser.parse_args(argv)
     if not args.env_file.is_file():

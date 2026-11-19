@@ -53,7 +53,7 @@ cd /opt/radio-timeline && sudo bash deploy/install.sh --mode test
 
 `install.sh` 可重跑：安裝套件（含 apache2-utils）、建立 radio 帳號與目錄、環境檔（已存在的鍵不覆寫；缺少的 `ADMIN_USER`／`ADMIN_PASSWORD`／`ADMIN_ALLOW_CIDRS`／`IMPORT_ALLOWED_BASES`／`RADIO_MODE`／`MODEL_DIR`／`TRANSCRIBE_MODEL_PATH`／`TRANSCRIBE_CONCURRENCY`／`TLS_MODE`／`TLS_CERT_PATH`／`TLS_KEY_PATH`／`TLS_DOMAIN` 會補上，密碼不輪替、不印出）、PostgreSQL 帳號與資料庫（不刪既有庫）、`.venv`（`uv sync --frozen --extra worker`，含 faster-whisper）、`alembic upgrade head`、`seed_channel.py`（`seed_demo.py` 只在 test）、模型、Nginx、安裝 unit 並重啟服務、等 `/api/health` 200、語音轉文字自檢。`radio-backup.timer` 這次只預留，不安裝。`radio-api` 與 `radio-worker` 都以 `radio` 執行。
 
-`--mode prod` 若管理密碼與帳號相同、少於 12 字、或在常見弱密碼清單，或 `ADMIN_ALLOW_CIDRS` 含 `0.0.0.0/0`、`::/0`，在切換 `current` 之前以結束碼 3 停止，不印出密碼。`--mode test` 只警告。`TLS_MODE=none` 維持 HTTP。`selfsigned` 把自簽憑證放在 `TLS_CERT_PATH`／`TLS_KEY_PATH`（預設 `/etc/radio-timeline/tls/`，金鑰 600，已存在不覆寫）。`custom` 使用那兩個已存在的檔。`letsencrypt` 尚未支援。不是 `none` 時 80 轉 443，管理路徑在 443 仍要白名單與 htpasswd。測試 VM 維持 `TLS_MODE=none`。
+`--mode prod` 若管理密碼與帳號相同、少於 12 字、或在常見弱密碼清單，或 `ADMIN_ALLOW_CIDRS` 含 `0.0.0.0/0`、`::/0`，在切換 `current` 之前以結束碼 3 停止，不印出密碼。`--mode test` 只警告。沒有帶 `--mode` 時沿用環境檔。兩者都寫了但不一樣時，以結束碼 1 停止，不覆寫 `RADIO_MODE`。`TLS_MODE=none` 維持 HTTP。`selfsigned` 把自簽憑證放在 `TLS_CERT_PATH`／`TLS_KEY_PATH`（預設 `/etc/radio-timeline/tls/`，金鑰 600，已存在不覆寫）。`custom` 使用那兩個已存在的檔。`letsencrypt` 尚未支援。不是 `none` 時 80 轉 443，管理路徑在 443 仍要白名單與 htpasswd。測試 VM 維持 `TLS_MODE=none`。
 
 管理端預設允許 `127.0.0.1`、`::1`、`192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`（本機、家用網段、常見 VPN／WireGuard）。清單外 403，清單內未帶帳密 401。帳號預設 `admin`，密碼只在環境檔。`GET /api/admin/whoami` 回 `{"actor":"<basic auth 使用者>"}`。驗收可跑 `bash deploy/nginx/check_admin_access.sh`（臨時 Nginx，不改系統站台）。
 

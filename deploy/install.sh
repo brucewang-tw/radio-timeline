@@ -202,10 +202,14 @@ fi
 
 security_gate() {
   local ht=()
+  local mode_args=()
   if [[ -n "${RADIO_HTPASSWD_FILE:-}" && -f "$RADIO_HTPASSWD_FILE" ]]; then
     ht=(--htpasswd "$RADIO_HTPASSWD_FILE")
   fi
-  "$PY" "$DEPLOY/security_check.py" --env-file "$ENVF" --mode "${MODE_ARG:-test}" "${ht[@]}"
+  if [[ -n "$MODE_ARG" ]]; then
+    mode_args=(--mode "$MODE_ARG")
+  fi
+  "$PY" "$DEPLOY/security_check.py" --env-file "$ENVF" "${mode_args[@]}" "${ht[@]}"
 }
 
 if [[ "${RADIO_INSTALL_PLACE_ONLY:-}" != "1" && -f "$ENVF" ]]; then
@@ -290,7 +294,9 @@ if [[ "$EFFECTIVE" != "test" && "$EFFECTIVE" != "prod" ]]; then
   exit 1
 fi
 if [[ -n "$MODE_ARG" && "$MODE_ARG" != "$EFFECTIVE" ]]; then
-  echo "RADIO_MODE 已是 ${EFFECTIVE}，不覆寫（這次的 --mode ${MODE_ARG} 沒有寫入）。" >&2
+  echo "--mode ${MODE_ARG} 與環境檔 RADIO_MODE=${EFFECTIVE} 不同，已停止。" >&2
+  echo "請修改環境檔的 RADIO_MODE，或不帶 --mode 以沿用環境檔。不會自動覆寫 RADIO_MODE。" >&2
+  exit 1
 fi
 
 dbpw=$(sed -n 's#^DATABASE_URL=postgresql+psycopg://radio:\([^@]*\)@.*#\1#p' "$ENVF" | head -n 1)

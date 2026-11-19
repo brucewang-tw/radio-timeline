@@ -58,6 +58,35 @@ def test_T083_prod_rejects_admin_equal_and_short(tmp_path: Path) -> None:
         assert not app.exists()
 
 
+def test_mode_flag_conflict_stops_before_changes(tmp_path: Path) -> None:
+    app = tmp_path / "app"
+    envf = tmp_path / "env"
+    original = f"ADMIN_USER=ops\nADMIN_PASSWORD={STRONG}\nRADIO_MODE=test\n"
+    write_env(envf, original)
+    conflict = install(envf, "prod", RADIO_APP_ROOT=str(app))
+    text = conflict.stdout + conflict.stderr
+    assert conflict.returncode == 1, text
+    assert "RADIO_MODE=test" in conflict.stderr
+    assert "--mode prod" in conflict.stderr
+    assert "不帶 --mode" in conflict.stderr
+    assert "不會自動覆寫" in conflict.stderr
+    assert STRONG not in text
+    assert not app.exists()
+    assert envf.read_text(encoding="utf-8") == original
+
+    agreed = install(envf, "test", RADIO_APP_ROOT=str(app))
+    assert agreed.returncode == 0, agreed.stderr
+    assert envf.read_text(encoding="utf-8") == original
+
+    downgrade = tmp_path / "prod-env"
+    write_env(downgrade, f"ADMIN_USER=ops\nADMIN_PASSWORD={STRONG}\nRADIO_MODE=prod\n")
+    blocked = install(downgrade, "test", RADIO_APP_ROOT=str(tmp_path / "other"))
+    assert blocked.returncode == 1, blocked.stderr
+    assert "RADIO_MODE=prod" in blocked.stderr
+    assert "--mode test" in blocked.stderr
+    assert not (tmp_path / "other").exists()
+
+
 def test_T083_test_mode_warns_and_continues(tmp_path: Path) -> None:
     envf = tmp_path / "env"
     write_env(envf, "ADMIN_USER=admin\nADMIN_PASSWORD=admin\nRADIO_MODE=test\n")
