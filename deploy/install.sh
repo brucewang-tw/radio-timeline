@@ -13,7 +13,8 @@
 #
 # --mode test|prod：只在 RADIO_MODE 還沒有值時寫入。test 才執行 seed_demo.py。
 # 沒有帶 --mode 時，新環境的 RADIO_MODE 是 test（與舊版一律種示範資料相同）。
-# TLS_MODE 目前只接受 none（HTTPS 是 TK-52）。radio-backup.timer 只預留（TK-53）。
+# TLS_MODE：none、selfsigned、custom。letsencrypt 尚未支援。radio-backup.timer 只預留（TK-53）。
+# 正式模式在切換 current 之前拒絕弱密碼與 0.0.0.0/0、::/0。test 模式只警告。
 set -euo pipefail
 
 if [[ -z "${RADIO_INSTALL_REEXEC:-}" ]]; then
@@ -193,9 +194,29 @@ remove_flat_tree() {
   echo "舊的扁平目錄已移除，服務使用 $APP_ROOT/current。"
 }
 
-if [[ "$(id -u)" -ne 0 && "${RADIO_INSTALL_PLACE_ONLY:-}" != "1" ]]; then
+if [[ "$(id -u)" -ne 0 && "${RADIO_INSTALL_PLACE_ONLY:-}" != "1" \
+    && "${RADIO_INSTALL_SECURITY_ONLY:-}" != "1" ]]; then
   echo "請用 root 執行 install.sh" >&2
   exit 1
+fi
+
+security_gate() {
+  local ht=()
+  if [[ -n "${RADIO_HTPASSWD_FILE:-}" && -f "$RADIO_HTPASSWD_FILE" ]]; then
+    ht=(--htpasswd "$RADIO_HTPASSWD_FILE")
+  fi
+  "$PY" "$DEPLOY/security_check.py" --env-file "$ENVF" --mode "${MODE_ARG:-test}" "${ht[@]}"
+}
+
+if [[ "${RADIO_INSTALL_PLACE_ONLY:-}" != "1" && -f "$ENVF" ]]; then
+  security_gate
+  SECURITY_CHECKED=1
+elif [[ "${RADIO_INSTALL_SECURITY_ONLY:-}" == "1" ]]; then
+  echo "找不到環境檔，無法做安全檢查。" >&2
+  exit 1
+fi
+if [[ "${RADIO_INSTALL_SECURITY_ONLY:-}" == "1" ]]; then
+  exit 0
 fi
 
 place_release
@@ -239,6 +260,10 @@ TRANSCRIBE_CONCURRENCY=1
 MODEL_DIR=/var/lib/radio-timeline/models
 HF_HOME=/var/lib/radio-timeline/hf
 RADIO_MODE=${MODE_ARG:-test}
+TLS_MODE=none
+TLS_CERT_PATH=/etc/radio-timeline/tls/radio-timeline.crt
+TLS_KEY_PATH=/etc/radio-timeline/tls/radio-timeline.key
+TLS_DOMAIN=radio-timeline
 TZ=Asia/Taipei
 EOF
   unset pw
@@ -253,7 +278,11 @@ chown root:root "$ENVF"
   --set "TRANSCRIBE_CONCURRENCY=1" \
   --set "TRANSCRIBE_MODEL=small" \
   --set "TRANSCRIBE_ENGINE=faster_whisper" \
-  --set "HF_HOME=/var/lib/radio-timeline/hf"
+  --set "HF_HOME=/var/lib/radio-timeline/hf" \
+  --set "TLS_MODE=none" \
+  --set "TLS_CERT_PATH=/etc/radio-timeline/tls/radio-timeline.crt" \
+  --set "TLS_KEY_PATH=/etc/radio-timeline/tls/radio-timeline.key" \
+  --set "TLS_DOMAIN=radio-timeline"
 
 EFFECTIVE=$(sed -n 's/^RADIO_MODE=//p' "$ENVF" | head -n 1)
 if [[ "$EFFECTIVE" != "test" && "$EFFECTIVE" != "prod" ]]; then
@@ -275,7 +304,7 @@ runuser -u postgres -- psql -tAc "select 1 from pg_database where datname='radio
   || runuser -u postgres -- createdb -O radio radio_timeline
 unset dbpw
 
-# 步驟 6：弱密碼與 CIDR 拒絕留給 TK-52。這裡只保留 RADIO_MODE。
+# 步驟 6 已在切換 current 之前做完。這裡開始建 venv 與資料。
 cd "$RELEASE"
 chown -R root:root "$RELEASE"
 chmod -R a+rX,go-w "$RELEASE"
@@ -332,10 +361,27 @@ fi
 chown -R radio:radio "$RELEASE/web/.next"
 chmod -R a+rX,go-w "$RELEASE"
 
+if [[ "${SECURITY_CHECKED:-}" != "1" ]]; then
+  security_gate
+fi
 tls=$(sed -n 's/^TLS_MODE=//p' "$ENVF" | head -n 1)
 tls=${tls:-none}
-if [[ "$tls" != "none" ]]; then
-  echo "TLS_MODE=${tls} 尚未支援。這次只接受 TLS_MODE=none（HTTPS 是 TK-52）。安裝未完成。" >&2
+cert=$(sed -n 's/^TLS_CERT_PATH=//p' "$ENVF" | head -n 1)
+key=$(sed -n 's/^TLS_KEY_PATH=//p' "$ENVF" | head -n 1)
+domain=$(sed -n 's/^TLS_DOMAIN=//p' "$ENVF" | head -n 1)
+site=$(mktemp)
+if [[ "$tls" == "none" ]]; then
+  "$PY" "$DEPLOY/nginx/render_site.py" render --tls-mode none --output "$site"
+elif [[ "$tls" == "selfsigned" ]]; then
+  "$PY" "$DEPLOY/nginx/render_site.py" ensure-selfsigned \
+    --cert "$cert" --key "$key" --domain "${domain:-radio-timeline}"
+  "$PY" "$DEPLOY/nginx/render_site.py" render --tls-mode selfsigned \
+    --cert "$cert" --key "$key" --output "$site"
+elif [[ "$tls" == "custom" ]]; then
+  "$PY" "$DEPLOY/nginx/render_site.py" render --tls-mode custom \
+    --cert "$cert" --key "$key" --output "$site"
+else
+  echo "TLS_MODE=${tls} 無法安裝。尚未切換 current，舊目錄仍在。" >&2
   exit 1
 fi
 switch_current
@@ -353,12 +399,18 @@ install -m 644 \
   "$DEPLOY/systemd/radio-web.service" \
   /etc/systemd/system/
 UNITS_INSTALLED=1
+permit=()
+if [[ "$EFFECTIVE" == "test" ]]; then
+  permit=(--permit-default-route)
+fi
 "$PY" "$DEPLOY/nginx/admin_access.py" provision \
   --env-file "$ENVF" \
   --htpasswd /etc/nginx/radio-timeline.htpasswd \
-  --allow-file /etc/nginx/snippets/radio-timeline-admin-allow.conf
+  --allow-file /etc/nginx/snippets/radio-timeline-admin-allow.conf \
+  "${permit[@]}"
 install -m 644 "$DEPLOY/nginx/admin-auth.conf" /etc/nginx/snippets/radio-timeline-admin-auth.conf
-install -m 644 "$DEPLOY/nginx/radio-timeline.conf" /etc/nginx/sites-available/radio-timeline.conf
+install -m 644 "$site" /etc/nginx/sites-available/radio-timeline.conf
+rm -f "$site"
 ln -sf /etc/nginx/sites-available/radio-timeline.conf /etc/nginx/sites-enabled/radio-timeline.conf
 rm -f /etc/nginx/sites-enabled/default
 nginx -t

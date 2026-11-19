@@ -69,7 +69,13 @@ git archive 或已經用扁平目錄裝在 `/opt/radio-timeline` 的機器，不
 |---|---|---|
 | `ADMIN_USER` | `admin` | basic auth 使用者。改了之後重跑 install.sh |
 | `ADMIN_PASSWORD` | install.sh 以 `openssl rand -base64 24` 產生一次 | 只寫在 `/etc/radio-timeline/env`（600）。已有非空值就不輪替，腳本不印出。請在 VM 上直接看該檔，不要貼到別處 |
-| `ADMIN_ALLOW_CIDRS` | `127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12` | 逗號分隔。含本機、常見家用網段與 VPN（含 WireGuard 常用的 10/8、172.16/12） |
+| `ADMIN_ALLOW_CIDRS` | `127.0.0.1,::1,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12` | 逗號分隔。含本機、常見家用網段與 VPN（含 WireGuard 常用的 10/8、172.16/12）。正式模式拒絕 `0.0.0.0/0` 與 `::/0` |
+| `TLS_MODE` | `none` | `none` 維持 HTTP。`selfsigned` 由 install 產生自簽憑證（已存在不覆寫，金鑰 600）。`custom` 使用下面兩個路徑。`letsencrypt` 尚未支援 |
+| `TLS_CERT_PATH` | `/etc/radio-timeline/tls/radio-timeline.crt` | 自簽或自備憑證 |
+| `TLS_KEY_PATH` | `/etc/radio-timeline/tls/radio-timeline.key` | 私鑰 |
+| `TLS_DOMAIN` | `radio-timeline` | 自簽憑證的 CN |
+
+`--mode prod` 在切換 `current` 與服務之前檢查管理密碼與來源。帳號與密碼相同、`admin` 這類常見弱密碼、或長度少於 12，以及 `ADMIN_ALLOW_CIDRS` 含 `0.0.0.0/0` 或 `::/0`，安裝結束碼 3，訊息不包含密碼。`--mode test` 只印警告並繼續（測試 VM 的 `admin/admin` 因此不會被改掉）。環境檔裡已有的 `RADIO_MODE` 不覆寫。`TLS_MODE` 不是 `none` 時，80 轉到 443；`/admin` 與 `/api/admin` 在 443 仍要內網白名單與 htpasswd。
 
 - htpasswd：`/etc/nginx/radio-timeline.htpasswd`（640 `root:www-data`），由 install.sh 從環境檔產生，不進 git。
 - allow 清單：`/etc/nginx/snippets/radio-timeline-admin-allow.conf`。
