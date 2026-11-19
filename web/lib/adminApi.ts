@@ -182,6 +182,29 @@ export function saveImportSource(body: {
   return adminFetch("/api/admin/settings/import-source", jsonInit("PUT", body));
 }
 
+export type TestDataCounts = {
+  recordings: number;
+  transcriptions: number;
+  segments: number;
+  audio_files: number;
+  channels_deletable: number;
+};
+
+export type TestDataPurge = TestDataCounts & {
+  file_errors: { path: string; message: string }[];
+};
+
+export function fetchTestData(): Promise<TestDataCounts> {
+  return adminFetch("/api/admin/test-data");
+}
+
+export function purgeTestData(): Promise<TestDataPurge> {
+  return adminFetch(
+    "/api/admin/test-data",
+    jsonInit("DELETE", { confirm: "DELETE-TEST-DATA" }),
+  );
+}
+
 export function fetchRetention(): Promise<Retention> {
   return adminFetch("/api/admin/settings/retention");
 }
