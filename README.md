@@ -94,22 +94,20 @@ git archive 或已經用扁平目錄裝在 `/opt/radio-timeline` 的機器，不
 - 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。轉錄頁改句子時仍讀公開的逐字稿內容。公開河道頁不變。
 - 監控（TK-41／TK-50）：`GET /api/health` 回 `version`、`db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`。`version` 讀該版目錄的 `VERSION`（目前 `0.9.0`）；檔案不在或讀不到時為 `unknown`，health 仍回應。磁碟 ≥ 85% 時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘再查一次磁碟，達門檻寫 warn 到 journald（`journalctl -u radio-api -u radio-worker -u radio-web`）。沒有接 email／LINE 等外部告警。變更摘要見根目錄 `CHANGELOG.md`。
 
-### 手動更新
+### 更新
+
+已安裝的機器用 `upgrade.sh`，不要對正在使用的 `releases/0.9.0` 再跑一次 `install.sh` 去蓋掉它。
 
 ```bash
-# 發行包：
+# 開發機：
 bash deploy/build_release.sh
-sudo tar -xzf dist/radio-timeline-0.9.0.tar.gz -C /tmp
-sudo bash /tmp/radio-timeline-0.9.0/deploy/install.sh --mode test
+# 產出 dist/radio-timeline-0.9.0.tar.gz
 
-# 或在既有／git archive 的來源目錄（會收成 releases/+current）：
-cd /opt/radio-timeline
-sudo bash deploy/install.sh --mode test
-sudo bash -c 'set -a; . /etc/radio-timeline/env; set +a; /opt/radio-timeline/current/.venv/bin/alembic upgrade head'
-sudo systemctl restart radio-api radio-worker radio-web
-curl -s localhost/api/health            # 應回 200
-bash /opt/radio-timeline/current/deploy/selftest_stt.sh
+# 測試 VM：
+sudo bash /opt/radio-timeline/current/deploy/upgrade.sh /path/to/radio-timeline-0.9.0.tar.gz
 ```
+
+成功時會先看到 `upgrade.backup:`（備份目錄），最後是 `upgrade.ok:`（新的 release 路徑）。若 `releases/0.9.0` 已存在，新目錄會是 `releases/0.9.0-時間戳`，舊目錄留著。失敗時會寫 `upgrade.failed`，把資料庫退回升級前的 Alembic revision，`current` 指回舊版並重啟。若資料庫退不回去，服務會停住，並印出剛才的備份目錄與 `restore.sh --from ... --force`。環境檔只補缺鍵，不覆寫、不印出密碼。安全檢查以環境檔的 `RADIO_MODE` 為準。
 
 ### 營運指令（VM 上）
 
