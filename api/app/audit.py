@@ -23,6 +23,7 @@ ACTIONS = frozenset(
         "transcription.retry",
         "import.manual_trigger",
         "recording.audio_purged",
+        "recording.audio_missing",
         "test_data.purge",
     }
 )

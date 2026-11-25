@@ -1,5 +1,6 @@
 """python -m worker {import-once|transcribe-once|purge-once|run|transcribe-sample <file>|
-                    retry <transcription_id> [--force]|test-data list|test-data purge [--yes]}"""
+                    retry <transcription_id> [--force]|test-data list|test-data purge [--yes]|
+                    audio-reconcile [--apply]}"""
 
 import argparse
 import json
@@ -19,11 +20,12 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m worker")
     p.add_argument("command",
                    choices=["import-once", "transcribe-once", "purge-once", "run",
-                            "transcribe-sample", "retry", "test-data"])
+                            "transcribe-sample", "retry", "test-data", "audio-reconcile"])
     p.add_argument("file", nargs="?",
                    help="sample 檔案、retry 的 id，或 test-data 的 list／purge")
     p.add_argument("--force", action="store_true", help="retry 已 completed 的項目（會覆寫結果）")
     p.add_argument("--yes", action="store_true", help="test-data purge 時真的刪除")
+    p.add_argument("--apply", action="store_true", help="audio-reconcile 時才改資料")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.command == "transcribe-sample":
@@ -32,6 +34,8 @@ def main(argv=None) -> int:
         return transcribe_sample(a.file)
     if a.command == "test-data":
         return test_data_command(a.file, a.yes)
+    if a.command == "audio-reconcile":
+        return audio_reconcile_command(a.apply)
     cfg = WorkerSettings.from_env()
     if a.command == "retry":
         if not a.file:
@@ -67,6 +71,28 @@ def main(argv=None) -> int:
         return 0
     build_scheduler(cfg).start()
     return 0
+
+
+def audio_reconcile_command(apply: bool) -> int:
+    """列出缺檔。--apply 才改 audio_present 並寫一筆 audit。"""
+    try:
+        cfg = WorkerSettings.from_env()
+        factory = sessionmaker(create_engine(cfg.database_url))
+        from worker.lifecycle.reconcile import reconcile_missing_audio
+
+        with factory() as session:
+            result = reconcile_missing_audio(session, cfg.storage_root, apply=apply)
+        print(json.dumps({"count": result["count"], "applied": result["applied"]},
+                         ensure_ascii=False))
+        for item in result["items"]:
+            print(f"{item['channel_key']}\t{item['started_at']}\t{item['storage_key']}")
+        if not apply:
+            print("未加 --apply，未修改", file=sys.stderr)
+        return 0
+    except Exception as exc:
+        logging.getLogger("radio.reconcile").exception("audio-reconcile failed")
+        print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
 
 
 def test_data_command(action: str | None, yes: bool) -> int:
