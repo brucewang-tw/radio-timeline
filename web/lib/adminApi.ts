@@ -137,6 +137,25 @@ export type AlertTestResult = {
   error?: string;
 };
 
+export type TranscriptionMetrics = {
+  hours: number;
+  completed: number;
+  audio_seconds: number;
+  processing_seconds: number;
+  rtf: number | null;
+  backlog: {
+    pending: number;
+    pending_audio_seconds: number;
+    oldest_pending_age_s: number;
+  };
+  incoming_audio_seconds_per_hour: number;
+  keeping_up: boolean | null;
+};
+
+export function fetchTranscriptionMetrics(): Promise<TranscriptionMetrics> {
+  return adminFetch("/api/admin/metrics/transcription?hours=24");
+}
+
 export function fetchOpenAlerts(): Promise<AlertPage> {
   return adminFetch("/api/admin/alerts?status=open&page=1");
 }

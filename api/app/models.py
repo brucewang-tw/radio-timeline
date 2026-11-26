@@ -132,6 +132,8 @@ class Transcription(Base):  # Spec 4.3
     last_error: Mapped[str | None] = mapped_column(Text)
     completed_at: Mapped[datetime | None] = mapped_column(TZ)
     edited_at: Mapped[datetime | None] = mapped_column(TZ)
+    # 最近一次轉錄實際耗時（毫秒，不含排隊）。舊資料為 NULL。
+    processing_ms: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
     __table_args__ = (Index("ix_transcriptions_status_next_retry", "status", "next_retry_at"),)

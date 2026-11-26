@@ -12,6 +12,7 @@ from api.app.routes.admin.audit import mount as mount_audit
 from api.app.routes.admin.channels import mount as mount_channels
 from api.app.routes.admin.import_jobs import mount as mount_import_jobs
 from api.app.routes.admin.import_source import mount as mount_import_source
+from api.app.routes.admin.metrics import mount as mount_metrics
 from api.app.routes.admin.settings import mount as mount_settings
 from api.app.routes.admin.test_data import mount as mount_test_data
 from api.app.routes.admin.transcriptions import mount as mount_transcriptions
@@ -25,6 +26,7 @@ mount_import_source(router)
 mount_import_jobs(router)
 mount_test_data(router)
 mount_alerts(router)
+mount_metrics(router)
 
 
 @router.get("/whoami")

@@ -213,3 +213,30 @@ def test_disk_high_alerts_and_clears(db_session, monkeypatch):
     check_disk(factory=factory)
     assert row.resolved_at is not None
     assert "已解除" in sink.sent[-1]
+
+
+def test_T079_backlog_opens_and_resolves(db_session, tmp_path):
+    _reset(db_session)
+    sink = Sink()
+    root = tmp_path / "audio"
+    root.mkdir()
+    now = datetime(2026, 5, 1, tzinfo=UTC)
+    ch = channel(db_session, key="backlog", active=True)
+    _rec, pending = recording(db_session, ch, status="pending")
+    pending.created_at = now - timedelta(minutes=60)
+    db_session.flush()
+    _run(db_session, sink, [str(root)], now, backlog_after=60)
+    assert _open(db_session, "transcribe.backlog").count() == 0
+
+    pending.created_at = now - timedelta(minutes=60, seconds=1)
+    db_session.flush()
+    _run(db_session, sink, [str(root)], now, backlog_after=60)
+    row = _open(db_session, "transcribe.backlog").one()
+    assert row.level == "warn"
+    assert "待轉錄" in row.message
+
+    pending.status = "completed"
+    db_session.flush()
+    _run(db_session, sink, [str(root)], now + timedelta(minutes=1), backlog_after=60)
+    assert row.resolved_at is not None
+    assert "已解除" in sink.sent[-1]

@@ -92,6 +92,7 @@ def test_pending_to_completed_with_segments(factory, tmp_path):
             .order_by(TranscriptionSegment.sequence)).all()
         assert (t.status, t.engine, t.language) == ("completed", "fake:test", "zh")
         assert t.completed_at is not None and r.status == "ready"
+        assert t.processing_ms is not None and t.processing_ms >= 0
         assert [x.text for x in segs] == ["塔臺你好。", "這裡是緊急頻道。"]
         assert t.full_text == "塔臺你好。\n這裡是緊急頻道。"
         assert all(0 <= x.start_ms < x.end_ms <= r.duration_ms for x in segs)

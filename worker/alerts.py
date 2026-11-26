@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from api.app.alerts import apply_alert, load_channels, repeat_minutes, stale_minutes
+from api.app.alerts import apply_alert, env_int, load_channels, repeat_minutes, stale_minutes
 from api.app.models import AlertEvent, Channel, ImportJob, Recording
 
 log = logging.getLogger("radio.alerts")
@@ -34,11 +34,16 @@ def run_checks(
     channels=None,
     stale_after: int | None = None,
     repeat: int | None = None,
+    backlog_after: int | None = None,
 ) -> None:
     moment = now or datetime.now(UTC)
     pipes = load_channels() if channels is None else channels
     every = repeat_minutes() if repeat is None else repeat
     window = stale_minutes() if stale_after is None else stale_after
+    if backlog_after is None:
+        backlog_minutes = env_int("BACKLOG_ALERT_MINUTES", 60)
+    else:
+        backlog_minutes = backlog_after
     if roots is None:
         from worker.importer.source import effective_import
 
@@ -46,6 +51,7 @@ def run_checks(
     check_sources(session, roots, moment, pipes, every)
     check_stale(session, moment, pipes, every, window)
     check_job_failed(session, moment, pipes, every)
+    check_backlog(session, moment, pipes, every, backlog_minutes)
 
 
 def check_sources(session, roots, now, channels, repeat: int) -> None:
@@ -108,6 +114,18 @@ def check_job_failed(session, now, channels, repeat: int) -> None:
     apply_alert(
         session, key="import.job_failed", active=failed, level="error",
         message="最近一次匯入失敗", now=now, channels=channels, repeat=repeat,
+    )
+
+
+def check_backlog(session, now, channels, repeat: int, minutes: int) -> None:
+    from api.app.metrics import pending_backlog
+
+    age = pending_backlog(session, now)["oldest_pending_age_s"]
+    waiting = age > minutes * 60
+    apply_alert(
+        session, key="transcribe.backlog", active=waiting, level="warn",
+        message=f"最舊待轉錄已等待超過 {minutes} 分鐘",
+        now=now, channels=channels, repeat=repeat,
     )
 
 

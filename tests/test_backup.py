@@ -173,7 +173,7 @@ def test_T070_backup_contents_permissions_and_rotation(tmp_path: Path) -> None:
         assert SECRET not in raw_manifest
         assert "apr1" not in raw_manifest
         assert manifest["version"] == (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        assert manifest["alembic_revision"] == "0003"
+        assert manifest["alembic_revision"] == "0004"
         assert manifest["counts"]["recordings"] == 1
         assert manifest["counts"]["transcription_segments"] == 2
         assert manifest["created_at"].endswith("Z")
