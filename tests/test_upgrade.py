@@ -350,14 +350,19 @@ def test_upgrade_sh_prefers_current_venv(tmp_path: Path) -> None:
     app = tmp_path / "opt"
     python = app / "current" / ".venv" / "bin" / "python"
     python.parent.mkdir(parents=True)
-    python.write_text("#!/bin/sh\necho CURRENT_PY\n", encoding="utf-8")
+    python.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$RADIO_PYTHON\" = \"$0\" ]; then echo EXPORTED; else echo MISSING; fi\n",
+        encoding="utf-8",
+    )
     python.chmod(0o755)
     env = os.environ.copy()
     env.pop("RADIO_PYTHON", None)
     env["RADIO_APP_ROOT"] = str(app)
+    env["RADIO_ENV_FILE"] = str(tmp_path / "missing-env")
     proc = subprocess.run(
         ["bash", str(ROOT / "deploy" / "upgrade.sh"), str(tmp_path / "missing.tar.gz")],
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=30,
     )
-    assert proc.stdout.strip() == "CURRENT_PY"
+    assert proc.stdout.strip() == "EXPORTED"
     assert proc.returncode == 0
