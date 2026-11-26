@@ -27,6 +27,7 @@
 - `deploy/restore.sh` 可從一份備份還原。已有資料必須加 `--force`。`--with-config` 才覆蓋設定檔。`audio-reconcile --apply` 把缺檔錄音標成不存在並寫 `recording.audio_missing`。
 - `deploy/upgrade.sh` 升級前先備份。失敗會退回上一版；同版本不會覆蓋正在使用的 release 目錄。
 - 告警（TK-56）：`alert_events` 記錄未解除項目。`log` 必定啟用，`ALERT_CHANNELS` 可再加 telegram、email、webhook。同一告警預設 60 分鐘內不重送，恢復時送「已解除」。每 5 分鐘檢查匯入目錄、太久沒有真實錄音（預設 120 分鐘）與最近一次匯入失敗；磁碟 ≥ 85% 另送 `disk.high`。備份或升級失敗也會告警。`GET /api/health` 增加 `last_recording_at`、`open_alerts`。管理頁「維運」可看未解除告警並送測試通知。
+- 轉錄速度（TK-57）：完成的轉錄寫入 `processing_ms`（不含排隊）。`GET /api/admin/metrics/transcription` 回 RTF、積壓與是否跟得上。最舊 pending 超過 `BACKLOG_ALERT_MINUTES`（預設 60）送 `transcribe.backlog`。`python -m worker bench` 用樣本音檔量 RTF，不寫資料庫。
 
 ### 修正
 

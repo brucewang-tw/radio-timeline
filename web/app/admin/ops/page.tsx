@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import {
   AdminApiError,
   fetchOpenAlerts,
+  fetchTranscriptionMetrics,
   sendAlertTest,
   type AlertEvent,
   type AlertTestResult,
+  type TranscriptionMetrics,
 } from "../../../lib/adminApi";
 import { formatTaipei } from "../../../lib/time";
 
@@ -20,6 +22,7 @@ export default function OpsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<AlertTestResult[] | null>(null);
+  const [metrics, setMetrics] = useState<TranscriptionMetrics | null>(null);
 
   function load() {
     fetchOpenAlerts()
@@ -29,6 +32,13 @@ export default function OpsPage() {
       })
       .catch((err: unknown) => {
         setError(err instanceof AdminApiError ? err.message : "無法載入告警");
+      });
+    fetchTranscriptionMetrics()
+      .then((body) => {
+        setMetrics(body);
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof AdminApiError ? err.message : "無法載入轉錄速度");
       });
   }
 
@@ -53,6 +63,30 @@ export default function OpsPage() {
   return (
     <section>
       <h2>維運</h2>
+      <section data-testid="ops-metrics">
+        <h3>轉錄速度</h3>
+        {metrics ? (
+          <ul>
+            <li data-testid="ops-rtf">
+              RTF：{metrics.rtf === null ? "樣本不足" : metrics.rtf}
+            </li>
+            <li data-testid="ops-backlog">
+              積壓：{metrics.backlog.pending} 筆，待轉{" "}
+              {metrics.backlog.pending_audio_seconds} 秒，最舊等待{" "}
+              {metrics.backlog.oldest_pending_age_s} 秒
+            </li>
+            <li data-testid="ops-keeping-up">
+              {metrics.keeping_up === null
+                ? "樣本不足，還看不出是否跟得上"
+                : metrics.keeping_up
+                  ? "跟得上錄音"
+                  : "跟不上錄音"}
+            </li>
+          </ul>
+        ) : (
+          <p>載入轉錄速度…</p>
+        )}
+      </section>
       <p className="admin-note">未解除的告警。時間為台北時間。</p>
       {error ? (
         <p className="admin-error" data-testid="ops-error">

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -146,16 +147,18 @@ class TranscriptionWorker:
             self._mark_unreadable(tid, rid, _err_text(e))
             return Outcome(tid, "failed", AUDIO_UNREADABLE)
         try:
+            started = time.monotonic()
             raw = self.run_engine(path, duration_ms)
+            processing_ms = max(0, int(round((time.monotonic() - started) * 1000)))
             result = segment(raw, duration_ms)
         except Exception as e:  # noqa: BLE001 — 引擎任何失敗都進失敗流程
             log.warning("transcription %s failed: %s", tid, e)
             return self.on_failure(tid, _err_text(e))
-        self._complete(tid, rid, raw, result)
+        self._complete(tid, rid, raw, result, processing_ms)
         return Outcome(tid, "completed")
 
     # ---- 狀態寫入 -------------------------------------------------------
-    def _complete(self, tid, rid, raw, result) -> None:
+    def _complete(self, tid, rid, raw, result, processing_ms: int) -> None:
         with self.factory.begin() as s:
             s.execute(delete(TranscriptionSegment)
                       .where(TranscriptionSegment.transcription_id == tid))
@@ -165,7 +168,8 @@ class TranscriptionWorker:
             s.execute(update(Transcription).where(Transcription.id == tid).values(
                 status="completed", full_text=result.full_text, engine=raw.engine,
                 language=(raw.language or None) and raw.language[:8],
-                completed_at=self.now(), next_retry_at=None, last_error=None))
+                completed_at=self.now(), next_retry_at=None, last_error=None,
+                processing_ms=processing_ms))
             s.execute(update(Recording).where(Recording.id == rid).values(status="ready"))
 
     def _mark_unreadable(self, tid, rid, err: str) -> None:

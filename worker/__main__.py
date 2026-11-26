@@ -1,6 +1,6 @@
 """python -m worker {import-once|transcribe-once|purge-once|run|transcribe-sample <file>|
                     retry <transcription_id> [--force]|test-data list|test-data purge [--yes]|
-                    audio-reconcile [--apply]|alert-check}"""
+                    audio-reconcile [--apply]|alert-check|bench [--model small] [--samples DIR]}"""
 
 import argparse
 import json
@@ -21,12 +21,14 @@ def main(argv=None) -> int:
     p.add_argument("command",
                    choices=["import-once", "transcribe-once", "purge-once", "run",
                             "transcribe-sample", "retry", "test-data", "audio-reconcile",
-                            "alert-check"])
+                            "alert-check", "bench"])
     p.add_argument("file", nargs="?",
                    help="sample 檔案、retry 的 id，或 test-data 的 list／purge")
     p.add_argument("--force", action="store_true", help="retry 已 completed 的項目（會覆寫結果）")
     p.add_argument("--yes", action="store_true", help="test-data purge 時真的刪除")
     p.add_argument("--apply", action="store_true", help="audio-reconcile 時才改資料")
+    p.add_argument("--model", default=None, help="bench 的模型名稱；省略時沿用環境")
+    p.add_argument("--samples", default=None, help="bench 的樣本目錄或單一音檔")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.command == "transcribe-sample":
@@ -39,6 +41,10 @@ def main(argv=None) -> int:
         return audio_reconcile_command(a.apply)
     if a.command == "alert-check":
         return alert_check_command()
+    if a.command == "bench":
+        from worker.transcribe.bench import bench_command
+
+        return bench_command(a.model, a.samples)
     cfg = WorkerSettings.from_env()
     if a.command == "retry":
         if not a.file:

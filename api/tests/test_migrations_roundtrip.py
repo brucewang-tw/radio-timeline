@@ -90,7 +90,7 @@ def test_T068_empty_db_upgrade_downgrade_base_upgrade():
                 )).scalar_one()
         finally:
             engine.dispose()
-        assert revision == "0003"
+        assert revision == "0004"
         assert is_test == ["channels", "recordings"]
         assert retention == 14
         assert _tables(url) == APP_TABLES
@@ -108,6 +108,6 @@ def test_T068_empty_db_upgrade_downgrade_base_upgrade():
                 ).scalar_one()
         finally:
             engine.dispose()
-        assert revision == "0003"
+        assert revision == "0004"
     finally:
         _dropdb(name)

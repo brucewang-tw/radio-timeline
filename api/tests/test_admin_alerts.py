@@ -60,7 +60,9 @@ def test_T077_test_notification_audits_without_token(client, db_session, monkeyp
     assert body["results"][1]["ok"] is False
     assert token not in response.text
     assert token not in body["results"][1]["error"]
-    row = db_session.scalar(select(AuditLog).where(AuditLog.action == "alert.test"))
+    row = db_session.scalar(
+        select(AuditLog).where(AuditLog.action == "alert.test").order_by(AuditLog.id.desc())
+    )
     assert row is not None
     assert row.actor == "wang"
     assert row.summary["channels"] == ["log", "telegram"]

@@ -289,6 +289,7 @@ ALERT_EMAIL_TO=
 ALERT_WEBHOOK_URL=
 ALERT_REPEAT_MINUTES=60
 STALE_IMPORT_MINUTES=120
+BACKLOG_ALERT_MINUTES=60
 TZ=Asia/Taipei
 EOF
   unset pw
@@ -320,7 +321,8 @@ chown root:root "$ENVF"
   --set "ALERT_EMAIL_TO=" \
   --set "ALERT_WEBHOOK_URL=" \
   --set "ALERT_REPEAT_MINUTES=60" \
-  --set "STALE_IMPORT_MINUTES=120"
+  --set "STALE_IMPORT_MINUTES=120" \
+  --set "BACKLOG_ALERT_MINUTES=60"
 
 EFFECTIVE=$(sed -n 's/^RADIO_MODE=//p' "$ENVF" | head -n 1)
 if [[ "$EFFECTIVE" != "test" && "$EFFECTIVE" != "prod" ]]; then
