@@ -209,3 +209,31 @@ def test_T072_unwritable_destination_keeps_old_backups(tmp_path: Path) -> None:
     assert (old / "db.dump").read_bytes() == b"PGDMP-old"
     assert (outside / "keep.txt").read_text(encoding="utf-8") == "manual\n"
     assert "x@" not in text
+
+
+def test_backup_sh_prefers_current_venv(tmp_path: Path) -> None:
+    app = tmp_path / "opt"
+    python = app / "current" / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\necho CURRENT_PY\n", encoding="utf-8")
+    python.chmod(0o755)
+    chosen = tmp_path / "chosen-python"
+    chosen.write_text("#!/bin/sh\necho CHOSEN\n", encoding="utf-8")
+    chosen.chmod(0o755)
+    env = os.environ.copy()
+    env.pop("RADIO_PYTHON", None)
+    env["RADIO_APP_ROOT"] = str(app)
+    env["RADIO_ENV_FILE"] = str(tmp_path / "missing-env")
+    proc = subprocess.run(
+        ["bash", str(ROOT / "deploy" / "backup.sh")],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert proc.stdout.strip() == "CURRENT_PY", proc.stderr
+    assert proc.returncode == 0
+    env["RADIO_PYTHON"] = str(chosen)
+    explicit = subprocess.run(
+        ["bash", str(ROOT / "deploy" / "backup.sh")],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert explicit.stdout.strip() == "CHOSEN", explicit.stderr
+    assert explicit.returncode == 0

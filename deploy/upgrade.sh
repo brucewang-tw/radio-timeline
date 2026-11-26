@@ -29,4 +29,5 @@ if [[ -z "$PY" ]]; then
     PY=python3
   fi
 fi
+export RADIO_PYTHON="$PY"
 exec "$PY" "$ROOT/deploy/upgrade_run.py" "$1"
