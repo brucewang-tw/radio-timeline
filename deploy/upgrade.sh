@@ -18,9 +18,12 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 unset ADMIN_PASSWORD || true
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+APP_ROOT=${RADIO_APP_ROOT:-/opt/radio-timeline}
 PY=${RADIO_PYTHON:-}
 if [[ -z "$PY" ]]; then
-  if [[ -x "$ROOT/.venv/bin/python" ]]; then
+  if [[ -x "$APP_ROOT/current/.venv/bin/python" ]]; then
+    PY=$APP_ROOT/current/.venv/bin/python
+  elif [[ -x "$ROOT/.venv/bin/python" ]]; then
     PY=$ROOT/.venv/bin/python
   else
     PY=python3

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -192,6 +193,86 @@ def sync_release(release: Path) -> None:
         raise UpgradeError("uv sync 失敗", rollback=True)
 
 
+def web_action(release: Path, previous: Path | None) -> str:
+    """ready／reuse／ci-prod／ci-build／skip。skip 代表沒有 web 或測試要求略過。"""
+    if os.environ.get("RADIO_UPGRADE_SKIP_WEB", "").strip() in {"1", "true"}:
+        return "skip"
+    web = release / "web"
+    if not web.is_dir():
+        return "skip"
+    version = ""
+    version_file = release / "VERSION"
+    if version_file.is_file():
+        version = version_file.read_text(encoding="utf-8").strip()
+    marker = web / ".next" / "radio-release"
+    built = marker.is_file() and marker.read_text(encoding="utf-8").strip() == version
+    next_bin = web / "node_modules" / ".bin" / "next"
+    if built and next_bin.is_file():
+        return "ready"
+    prev_web = previous / "web" if previous is not None else None
+    lock = web / "package-lock.json"
+    prev_lock = prev_web / "package-lock.json" if prev_web is not None else None
+    prev_next = prev_web / "node_modules" / ".bin" / "next" if prev_web is not None else None
+    if (
+        prev_lock is not None
+        and prev_next is not None
+        and lock.is_file()
+        and prev_lock.is_file()
+        and prev_next.is_file()
+        and lock.read_bytes() == prev_lock.read_bytes()
+    ):
+        return "reuse"
+    if built:
+        return "ci-prod"
+    return "ci-build"
+
+
+def prepare_web(release: Path, previous: Path | None) -> None:
+    action = web_action(release, previous)
+    if action in {"skip", "ready"}:
+        return
+    web = release / "web"
+    if action == "reuse":
+        assert previous is not None
+        dest = web / "node_modules"
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(previous / "web" / "node_modules", dest, symlinks=True)
+        return
+    custom = os.environ.get("RADIO_UPGRADE_WEB_CMD", "").strip()
+    if custom:
+        proc = subprocess.run(custom, shell=True, cwd=web, check=False)
+        if proc.returncode != 0:
+            raise UpgradeError("前端安裝失敗", rollback=True)
+        return
+    if action == "ci-prod":
+        proc = subprocess.run(
+            ["npm", "ci", "--omit=dev", "--no-audit", "--no-fund"],
+            cwd=web,
+            check=False,
+        )
+    else:
+        proc = subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=web, check=False)
+        if proc.returncode != 0:
+            raise UpgradeError("前端安裝失敗", rollback=True)
+        env = os.environ.copy()
+        env["API_ORIGIN"] = "http://127.0.0.1:8000"
+        proc = subprocess.run(["npm", "run", "build"], cwd=web, env=env, check=False)
+    if proc.returncode != 0:
+        raise UpgradeError("前端安裝失敗", rollback=True)
+
+
+def publish_release_permissions(release: Path) -> None:
+    """讓 radio 能進入 release、.venv 與 web。不改 BACKUP_ROOT 或環境檔。"""
+    proc = subprocess.run(
+        ["chmod", "-R", "a+rX,go-w", str(release)],
+        check=False,
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        raise UpgradeError("無法開放 release 目錄權限", rollback=True)
+
+
 def check_model(release: Path) -> None:
     script = release / "deploy" / "model_setup.py"
     model_dir = os.environ.get("MODEL_DIR", "/var/lib/radio-timeline/models")
@@ -231,15 +312,38 @@ def alembic(release: Path, *args: str) -> None:
         raise UpgradeError("alembic 失敗", rollback=True)
 
 
-def health_ok() -> bool:
-    custom = os.environ.get("RADIO_UPGRADE_HEALTH_CMD", "").strip()
-    if custom:
-        return subprocess.run(custom, shell=True, check=False).returncode == 0
+def _health_limit(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return default
+
+
+def probe_health() -> bool:
     for url in ("http://127.0.0.1/api/health", "http://127.0.0.1:8000/api/health"):
         proc = subprocess.run(["curl", "-sf", "-o", "/dev/null", url], check=False)
         if proc.returncode == 0:
             return True
     return False
+
+
+def health_ok() -> bool:
+    """重啟後輪詢 health。RADIO_UPGRADE_HEALTH_CMD 有值時只跑那一次。"""
+    custom = os.environ.get("RADIO_UPGRADE_HEALTH_CMD", "").strip()
+    if custom:
+        return subprocess.run(custom, shell=True, check=False).returncode == 0
+    wait = _health_limit("RADIO_UPGRADE_HEALTH_WAIT", 30.0)
+    interval = _health_limit("RADIO_UPGRADE_HEALTH_INTERVAL", 1.0)
+    deadline = time.monotonic() + wait
+    while True:
+        if probe_health():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(interval)
 
 
 def selftest_ok(release: Path) -> bool:
@@ -353,6 +457,8 @@ def run(argv: list[str] | None = None) -> None:
         recorded = revision_of(database_url())
         sync_release(new_release)
         check_model(new_release)
+        prepare_web(new_release, previous)
+        publish_release_permissions(new_release)
         alembic(new_release, "upgrade", "head")
         switch_current(app, new_release)
         restart()
