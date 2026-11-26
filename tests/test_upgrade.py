@@ -1,7 +1,9 @@
 """T-069：升級先備份；成功保留資料；health 失敗則退回舊版與原 revision。"""
 
+import importlib.util
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import uuid
@@ -141,6 +143,7 @@ def _base_env(url: str, tmp: Path, app: Path, health: str) -> dict[str, str]:
         f"TRANSCRIBE_MODEL_PATH={model}\nBACKUP_ROOT={tmp / 'backups'}\n",
         encoding="utf-8",
     )
+    env_file.chmod(0o600)
     env = os.environ.copy()
     env.update({
         "RADIO_ENV_FILE": str(env_file),
@@ -155,6 +158,7 @@ def _base_env(url: str, tmp: Path, app: Path, health: str) -> dict[str, str]:
         "RADIO_SYSTEMCTL": str(fake),
         "RADIO_SYSTEMCTL_LOG": str(log),
         "RADIO_UPGRADE_SYNC_CMD": "true",
+        "RADIO_UPGRADE_SKIP_WEB": "1",
         "RADIO_UPGRADE_HEALTH_CMD": health,
         "RADIO_UPGRADE_STT_CMD": "true",
         "RADIO_MODEL_DOWNLOAD": "offline",
@@ -196,6 +200,8 @@ def test_T069_success_keeps_data_and_old_release(tmp_path: Path) -> None:
         target = (app / "current").resolve()
         assert target != old.resolve()
         assert target.name.startswith("0.9.0-")
+        assert stat.S_IMODE(target.stat().st_mode) & 0o005 == 0o005
+        assert stat.S_IMODE(Path(env["RADIO_ENV_FILE"]).stat().st_mode) == 0o600
         assert (old / "KEEP").read_text(encoding="utf-8") == "old\n"
         assert (app / "releases" / "junk-new").is_dir()
         assert not (app / "releases" / "junk-old").exists()
@@ -268,3 +274,90 @@ def test_prod_weak_password_stops_before_upgrade(tmp_path: Path) -> None:
     assert "正式模式拒絕安裝" in proc.stderr
     assert "admin" not in text
     assert not app.exists()
+
+
+def _upgrade_mod():
+    spec = importlib.util.spec_from_file_location(
+        "upgrade_run_under_test", ROOT / "deploy" / "upgrade_run.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_health_polls_until_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _upgrade_mod()
+    calls = {"n": 0}
+
+    def fake_run(cmd, **_kwargs):
+        calls["n"] += 1
+        code = 0 if calls["n"] >= 3 else 1
+        return subprocess.CompletedProcess(cmd, code)
+
+    monkeypatch.delenv("RADIO_UPGRADE_HEALTH_CMD", raising=False)
+    monkeypatch.setenv("RADIO_UPGRADE_HEALTH_WAIT", "5")
+    monkeypatch.setenv("RADIO_UPGRADE_HEALTH_INTERVAL", "0")
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    assert module.health_ok() is True
+    assert calls["n"] == 3
+
+
+def test_health_gives_up_after_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _upgrade_mod()
+
+    def fake_run(cmd, **_kwargs):
+        return subprocess.CompletedProcess(cmd, 1)
+
+    monkeypatch.delenv("RADIO_UPGRADE_HEALTH_CMD", raising=False)
+    monkeypatch.setenv("RADIO_UPGRADE_HEALTH_WAIT", "0")
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    assert module.health_ok() is False
+
+
+def test_web_reuses_matching_node_modules(tmp_path: Path) -> None:
+    module = _upgrade_mod()
+    previous = tmp_path / "old"
+    release = tmp_path / "new"
+    lock = b'{"lock":1}\n'
+    for tree in (previous, release):
+        web = tree / "web"
+        (web / ".next").mkdir(parents=True)
+        (web / ".next" / "radio-release").write_text("0.9.0\n", encoding="utf-8")
+        (web / "package-lock.json").write_bytes(lock)
+        (tree / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+    prev_next = previous / "web" / "node_modules" / ".bin" / "next"
+    prev_next.parent.mkdir(parents=True)
+    prev_next.write_text("#!/bin/sh\n", encoding="utf-8")
+    os.environ.pop("RADIO_UPGRADE_SKIP_WEB", None)
+    assert module.web_action(release, previous) == "reuse"
+    module.prepare_web(release, previous)
+    assert (release / "web" / "node_modules" / ".bin" / "next").is_file()
+
+
+def test_web_without_build_plans_full_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _upgrade_mod()
+    release = tmp_path / "new"
+    (release / "web").mkdir(parents=True)
+    (release / "VERSION").write_text("0.9.0\n", encoding="utf-8")
+    monkeypatch.delenv("RADIO_UPGRADE_SKIP_WEB", raising=False)
+    assert module.web_action(release, None) == "ci-build"
+
+
+def test_upgrade_sh_prefers_current_venv(tmp_path: Path) -> None:
+    app = tmp_path / "opt"
+    python = app / "current" / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\necho CURRENT_PY\n", encoding="utf-8")
+    python.chmod(0o755)
+    env = os.environ.copy()
+    env.pop("RADIO_PYTHON", None)
+    env["RADIO_APP_ROOT"] = str(app)
+    proc = subprocess.run(
+        ["bash", str(ROOT / "deploy" / "upgrade.sh"), str(tmp_path / "missing.tar.gz")],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=30,
+    )
+    assert proc.stdout.strip() == "CURRENT_PY"
+    assert proc.returncode == 0
