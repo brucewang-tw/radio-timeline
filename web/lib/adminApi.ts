@@ -84,6 +84,7 @@ export const AUDIT_ACTIONS: { value: string; label: string }[] = [
   { value: "recording.audio_purged", label: "清除音訊" },
   { value: "recording.audio_missing", label: "音訊缺檔" },
   { value: "test_data.purge", label: "清除測試資料" },
+  { value: "alert.test", label: "測試通知" },
 ];
 
 async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -111,6 +112,37 @@ function jsonInit(method: string, body?: unknown): RequestInit {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   };
+}
+
+export type AlertEvent = {
+  id: number;
+  alert_key: string;
+  level: string;
+  message: string;
+  first_at: string;
+  last_sent_at: string | null;
+  resolved_at: string | null;
+};
+
+export type AlertPage = {
+  items: AlertEvent[];
+  page: number;
+  page_size: number;
+  total: number;
+};
+
+export type AlertTestResult = {
+  channel: string;
+  ok: boolean;
+  error?: string;
+};
+
+export function fetchOpenAlerts(): Promise<AlertPage> {
+  return adminFetch("/api/admin/alerts?status=open&page=1");
+}
+
+export function sendAlertTest(): Promise<{ results: AlertTestResult[] }> {
+  return adminFetch("/api/admin/alerts/test", { method: "POST" });
 }
 
 export function fetchWhoami(): Promise<{ actor: string }> {

@@ -1,7 +1,7 @@
 """建立一份資料庫與設定備份。音訊不備份。
 
-失敗時結束碼 1，並寫 backup.failed 到 stderr。
-TK-56 告警掛點就是這個 backup.failed 訊息；目前不對外通知。
+失敗時結束碼 1，並寫 backup.failed 到 stderr，同時送 backup.failed 告警。
+告警送出失敗不得改掉原本的結束碼。
 輪替只刪 BACKUP_ROOT 裡名稱為 YYYYMMDDTHHMMSSZ 的目錄。
 """
 
@@ -44,6 +44,12 @@ def report_failure(reason: str) -> None:
         check=False,
         capture_output=True,
     )
+    try:
+        from api.app.alerts import notify_failure
+
+        notify_failure("backup.failed", "error", f"備份失敗：{reason}")
+    except Exception:
+        pass
 
 
 def fail(reason: str) -> None:
@@ -277,6 +283,12 @@ def run() -> None:
             safe_rmtree(backup_root, partial)
         fail("備份沒有完成")
     prune(backup_root, keep)
+    try:
+        from api.app.alerts import resolve_if_open
+
+        resolve_if_open("backup.failed", "備份已完成")
+    except Exception:
+        pass
     print(f"backup.ok: {final.name}")
 
 

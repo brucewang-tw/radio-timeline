@@ -1,6 +1,6 @@
 """python -m worker {import-once|transcribe-once|purge-once|run|transcribe-sample <file>|
                     retry <transcription_id> [--force]|test-data list|test-data purge [--yes]|
-                    audio-reconcile [--apply]}"""
+                    audio-reconcile [--apply]|alert-check}"""
 
 import argparse
 import json
@@ -20,7 +20,8 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="python -m worker")
     p.add_argument("command",
                    choices=["import-once", "transcribe-once", "purge-once", "run",
-                            "transcribe-sample", "retry", "test-data", "audio-reconcile"])
+                            "transcribe-sample", "retry", "test-data", "audio-reconcile",
+                            "alert-check"])
     p.add_argument("file", nargs="?",
                    help="sample 檔案、retry 的 id，或 test-data 的 list／purge")
     p.add_argument("--force", action="store_true", help="retry 已 completed 的項目（會覆寫結果）")
@@ -36,6 +37,8 @@ def main(argv=None) -> int:
         return test_data_command(a.file, a.yes)
     if a.command == "audio-reconcile":
         return audio_reconcile_command(a.apply)
+    if a.command == "alert-check":
+        return alert_check_command()
     cfg = WorkerSettings.from_env()
     if a.command == "retry":
         if not a.file:
@@ -71,6 +74,20 @@ def main(argv=None) -> int:
         return 0
     build_scheduler(cfg).start()
     return 0
+
+
+def alert_check_command() -> int:
+    """跑一輪匯入目錄、太久沒錄音與匯入失敗檢查。磁碟仍由每 10 分鐘的行程處理。"""
+    try:
+        cfg = WorkerSettings.from_env()
+        factory = sessionmaker(create_engine(cfg.database_url))
+        from worker.alerts import alert_tick
+
+        alert_tick(factory)
+        return 0
+    except Exception as exc:
+        logging.getLogger("radio.alerts").warning("alert-check failed: %s", type(exc).__name__)
+        return 1
 
 
 def audio_reconcile_command(apply: bool) -> int:

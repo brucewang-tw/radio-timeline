@@ -278,6 +278,17 @@ TLS_KEY_PATH=/etc/radio-timeline/tls/radio-timeline.key
 TLS_DOMAIN=radio-timeline
 BACKUP_ROOT=/var/backups/radio-timeline
 BACKUP_KEEP=14
+ALERT_CHANNELS=log
+ALERT_TELEGRAM_BOT_TOKEN=
+ALERT_TELEGRAM_CHAT_ID=
+ALERT_SMTP_HOST=
+ALERT_SMTP_PORT=587
+ALERT_SMTP_USER=
+ALERT_SMTP_PASSWORD=
+ALERT_EMAIL_TO=
+ALERT_WEBHOOK_URL=
+ALERT_REPEAT_MINUTES=60
+STALE_IMPORT_MINUTES=120
 TZ=Asia/Taipei
 EOF
   unset pw
@@ -298,7 +309,18 @@ chown root:root "$ENVF"
   --set "TLS_KEY_PATH=/etc/radio-timeline/tls/radio-timeline.key" \
   --set "TLS_DOMAIN=radio-timeline" \
   --set "BACKUP_ROOT=/var/backups/radio-timeline" \
-  --set "BACKUP_KEEP=14"
+  --set "BACKUP_KEEP=14" \
+  --set "ALERT_CHANNELS=log" \
+  --set "ALERT_TELEGRAM_BOT_TOKEN=" \
+  --set "ALERT_TELEGRAM_CHAT_ID=" \
+  --set "ALERT_SMTP_HOST=" \
+  --set "ALERT_SMTP_PORT=587" \
+  --set "ALERT_SMTP_USER=" \
+  --set "ALERT_SMTP_PASSWORD=" \
+  --set "ALERT_EMAIL_TO=" \
+  --set "ALERT_WEBHOOK_URL=" \
+  --set "ALERT_REPEAT_MINUTES=60" \
+  --set "STALE_IMPORT_MINUTES=120"
 
 EFFECTIVE=$(sed -n 's/^RADIO_MODE=//p' "$ENVF" | head -n 1)
 if [[ "$EFFECTIVE" != "test" && "$EFFECTIVE" != "prod" ]]; then

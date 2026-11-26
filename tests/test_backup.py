@@ -173,7 +173,7 @@ def test_T070_backup_contents_permissions_and_rotation(tmp_path: Path) -> None:
         assert SECRET not in raw_manifest
         assert "apr1" not in raw_manifest
         assert manifest["version"] == (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-        assert manifest["alembic_revision"] == "0002"
+        assert manifest["alembic_revision"] == "0003"
         assert manifest["counts"]["recordings"] == 1
         assert manifest["counts"]["transcription_segments"] == 2
         assert manifest["created_at"].endswith("Z")
@@ -209,6 +209,18 @@ def test_T072_unwritable_destination_keeps_old_backups(tmp_path: Path) -> None:
     assert (old / "db.dump").read_bytes() == b"PGDMP-old"
     assert (outside / "keep.txt").read_text(encoding="utf-8") == "manual\n"
     assert "x@" not in text
+
+
+def test_T072_alert_failure_does_not_change_exit(monkeypatch) -> None:
+    from deploy import backup_run
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("token super-secret-token")
+
+    monkeypatch.setattr("api.app.alerts.notify_failure", boom)
+    with pytest.raises(SystemExit) as caught:
+        backup_run.fail("目的地不可寫")
+    assert caught.value.code == 1
 
 
 def test_backup_sh_prefers_current_venv(tmp_path: Path) -> None:

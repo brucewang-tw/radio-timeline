@@ -194,7 +194,7 @@ def test_T069_success_keeps_data_and_old_release(tmp_path: Path) -> None:
         assert SECRET not in output
         assert "upgrade.backup:" in proc.stdout
         assert "upgrade.ok:" in proc.stdout
-        assert _revision(url) == "0002"
+        assert _revision(url) == "0003"
         assert _channel_count(url) == 1
         assert _has_is_test(url)
         target = (app / "current").resolve()

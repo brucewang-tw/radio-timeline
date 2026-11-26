@@ -1,6 +1,6 @@
 """升級到一個發行包。先備份，失敗時退回升級前的資料庫版本與 current。
 
-TK-56 告警掛點是 upgrade.failed（stderr／journald）。不印密碼或連線字串。
+TK-56 告警掛點是 upgrade.failed（stderr／journald 與告警管道）。不印密碼或連線字串。
 """
 
 from __future__ import annotations
@@ -34,6 +34,17 @@ ENV_DEFAULTS = (
     ("TLS_DOMAIN", "radio-timeline"),
     ("BACKUP_ROOT", "/var/backups/radio-timeline"),
     ("BACKUP_KEEP", "14"),
+    ("ALERT_CHANNELS", "log"),
+    ("ALERT_TELEGRAM_BOT_TOKEN", ""),
+    ("ALERT_TELEGRAM_CHAT_ID", ""),
+    ("ALERT_SMTP_HOST", ""),
+    ("ALERT_SMTP_PORT", "587"),
+    ("ALERT_SMTP_USER", ""),
+    ("ALERT_SMTP_PASSWORD", ""),
+    ("ALERT_EMAIL_TO", ""),
+    ("ALERT_WEBHOOK_URL", ""),
+    ("ALERT_REPEAT_MINUTES", "60"),
+    ("STALE_IMPORT_MINUTES", "120"),
 )
 
 
@@ -53,6 +64,12 @@ def log_failure(reason: str) -> None:
         check=False,
         capture_output=True,
     )
+    try:
+        from api.app.alerts import notify_failure
+
+        notify_failure("upgrade.failed", "error", f"升級失敗：{reason}")
+    except Exception:
+        pass
 
 
 def systemctl(*args: str) -> None:
@@ -487,6 +504,12 @@ def run(argv: list[str] | None = None) -> None:
         except ValueError:
             pass
     prune_releases(app / "releases", keep)
+    try:
+        from api.app.alerts import resolve_if_open
+
+        resolve_if_open("upgrade.failed", "升級已完成")
+    except Exception:
+        pass
     print(f"upgrade.ok: {new_release}")
 
 

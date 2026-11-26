@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/admin/imports", label: "匯入紀錄", testid: "nav-imports" },
   { href: "/admin/audit", label: "操作紀錄", testid: "nav-audit" },
   { href: "/admin/test-data", label: "測試資料", testid: "nav-test-data" },
+  { href: "/admin/ops", label: "維運", testid: "nav-ops" },
 ];
 
 export default function AdminShell({ children }: { children: ReactNode }) {
