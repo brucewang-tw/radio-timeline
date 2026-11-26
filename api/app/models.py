@@ -160,6 +160,25 @@ class Setting(Base):  # Spec 4.6
     updated_by: Mapped[str | None] = mapped_column(String(64))
 
 
+class AlertEvent(Base):  # TK-56
+    __tablename__ = "alert_events"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    alert_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    level: Mapped[str] = mapped_column(String(8), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    first_at: Mapped[datetime] = mapped_column(TZ, nullable=False)
+    last_sent_at: Mapped[datetime | None] = mapped_column(TZ)
+    resolved_at: Mapped[datetime | None] = mapped_column(TZ)
+    __table_args__ = (
+        Index(
+            "uq_alert_events_open_key",
+            "alert_key",
+            unique=True,
+            postgresql_where=text("resolved_at IS NULL"),
+        ),
+    )
+
+
 class AuditLog(Base):  # Spec 4.7
     __tablename__ = "audit_log"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

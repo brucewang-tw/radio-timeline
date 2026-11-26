@@ -1,4 +1,4 @@
-"""APScheduler：每 5 分鐘匯入；轉錄每 10 秒；每日 03:00 清音訊；每 10 分鐘查磁碟（TK-41）。"""
+"""APScheduler：每 5 分鐘匯入與告警；轉錄每 10 秒；每日 03:00 清音訊；每 10 分鐘查磁碟。"""
 
 import logging
 from datetime import UTC, datetime
@@ -8,6 +8,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from worker.alerts import alert_tick
 from worker.config import WorkerSettings
 from worker.importer.job import run_import_job
 from worker.importer.source import effective_import
@@ -73,6 +74,8 @@ def build_scheduler(cfg: WorkerSettings) -> BlockingScheduler:
     sched.add_job(purge_tick, "cron", hour=3, minute=0, timezone=TAIPEI,
                   args=[factory, cfg], id="purge", max_instances=1, coalesce=True,
                   misfire_grace_time=6 * 3600)
-    sched.add_job(check_disk, "interval", minutes=10, id="disk",
+    sched.add_job(check_disk, "interval", minutes=10, kwargs={"factory": factory}, id="disk",
+                  max_instances=1, coalesce=True)
+    sched.add_job(alert_tick, "interval", minutes=5, args=[factory], id="alerts",
                   max_instances=1, coalesce=True)
     return sched

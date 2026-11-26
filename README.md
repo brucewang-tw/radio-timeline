@@ -92,7 +92,7 @@ git archive 或已經用扁平目錄裝在 `/opt/radio-timeline` 的機器，不
 - 匯入來源（TK-45）：`GET`／`PUT /api/admin/settings/import-source`。`settings.import_roots` 是 json 字串陣列，有非空值就蓋過 `IMPORT_ROOTS`；`settings.import_timezone` 是 json 字串，預設 `UTC`，只允許 `UTC` 與 `Asia/Taipei`，只影響 airband。舊版路徑仍固定台北時間。`IMPORT_ALLOWED_BASES`（冒號或逗號分隔，預設 `/audio`）限定可寫入的絕對路徑；路徑經 realpath 後必須落在某個基底上，而且當時要存在、可讀。否則 400，設定不變。成功的 PUT 寫 `settings.import_source.update`，不自動掃描、也不掛載。排程、`POST /api/admin/import-jobs` 與 `import-once` 都讀這組設定。可讀性以行程使用者檢查；api 與 worker 都是 `radio`。
 - 匯入紀錄（TK-37）：`GET /api/admin/import-jobs?page=1&page_size=50`（`page_size` ≤ 200）。`POST /api/admin/import-jobs` 依上面的來源設定手動跑一輪（202）；已有 `running` 回 409。成功觸發寫 `import.manual_trigger`。
 - 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。轉錄頁改句子時仍讀公開的逐字稿內容。公開河道頁不變。
-- 監控（TK-41／TK-50）：`GET /api/health` 回 `version`、`db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`。`version` 讀該版目錄的 `VERSION`（目前 `0.9.0`）；檔案不在或讀不到時為 `unknown`，health 仍回應。磁碟 ≥ 85% 時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘再查一次磁碟，達門檻寫 warn 到 journald（`journalctl -u radio-api -u radio-worker -u radio-web`）。沒有接 email／LINE 等外部告警。變更摘要見根目錄 `CHANGELOG.md`。
+- 監控（TK-41／TK-50／TK-56）：`GET /api/health` 回 `version`、`db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`、`last_recording_at`、`open_alerts`。`version` 讀該版目錄的 `VERSION`（目前 `0.9.0`）；檔案不在或讀不到時為 `unknown`，health 仍回應。磁碟 ≥ 85% 或有未解除告警時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘查磁碟，每 5 分鐘查匯入目錄、太久沒有真實錄音與最近一次匯入失敗。管道由 `ALERT_CHANNELS` 決定（`log` 必定啟用，另可加 `telegram`、`email`、`webhook`）。管理頁「維運」可看未解除告警並送測試通知。變更摘要見根目錄 `CHANGELOG.md`。
 
 ### 更新
 
@@ -121,7 +121,7 @@ curl -s localhost/api/health
 journalctl -u radio-api -u radio-worker -u radio-web -f
 ```
 
-`radio-api`、`radio-worker`、`radio-web` 的標準輸出都進 journald。磁碟 ≥ 85% 時 worker 每 10 分鐘寫一筆 warn。
+`radio-api`、`radio-worker`、`radio-web` 的標準輸出都進 journald。磁碟 ≥ 85% 時 worker 每 10 分鐘寫一筆 warn，並送出 `disk.high`。備份或升級失敗會送 `backup.failed`、`upgrade.failed`；通知失敗不會改掉原本的結束碼。
 
 ### 磁碟估算
 14 天保留約 70GB，正式環境建議預留 150GB 以上。目前測試 VM 只有 47GB／3.8GB RAM，僅供功能測試。

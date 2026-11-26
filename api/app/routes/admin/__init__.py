@@ -7,6 +7,7 @@
 from fastapi import APIRouter, Depends
 
 from api.app.actor import Actor, require_actor
+from api.app.routes.admin.alerts import mount as mount_alerts
 from api.app.routes.admin.audit import mount as mount_audit
 from api.app.routes.admin.channels import mount as mount_channels
 from api.app.routes.admin.import_jobs import mount as mount_import_jobs
@@ -23,6 +24,7 @@ mount_settings(router)
 mount_import_source(router)
 mount_import_jobs(router)
 mount_test_data(router)
+mount_alerts(router)
 
 
 @router.get("/whoami")

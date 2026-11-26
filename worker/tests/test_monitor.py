@@ -31,3 +31,6 @@ def test_disk_check_every_10_minutes():
     assert job.trigger.interval.total_seconds() == 600
     assert job.max_instances == 1 and job.coalesce
     assert sched.get_job("import") and sched.get_job("transcribe") and sched.get_job("purge")
+    alerts = sched.get_job("alerts")
+    assert alerts.trigger.interval.total_seconds() == 300
+    assert alerts.max_instances == 1 and alerts.coalesce

@@ -25,6 +25,7 @@ ACTIONS = frozenset(
         "recording.audio_purged",
         "recording.audio_missing",
         "test_data.purge",
+        "alert.test",
     }
 )
 
