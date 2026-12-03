@@ -124,7 +124,14 @@ journalctl -u radio-api -u radio-worker -u radio-web -f
 `radio-api`、`radio-worker`、`radio-web` 的標準輸出都進 journald。磁碟 ≥ 85% 時 worker 每 10 分鐘寫一筆 warn，並送出 `disk.high`。備份或升級失敗會送 `backup.failed`、`upgrade.failed`；通知失敗不會改掉原本的結束碼。
 
 ### 磁碟估算
-14 天保留約 70GB，正式環境建議預留 150GB 以上。目前測試 VM 只有 47GB／3.8GB RAM，僅供功能測試。
+每日 MB ＝ Σ 頻道每日錄音秒數 × 位元率 kbps ÷ 8 ÷ 1000。所需空間約等於每日 MB × 保留天數，再加上資料庫與各份備份的大小。頻道上限約 30。位元率、每日錄音量待正式掛載後實測；下面的 70GB 只是規劃量級，不是實測值。
+
+```bash
+python -m worker capacity
+python -m worker capacity --days 14
+```
+
+指令只讀資料庫與音檔。音檔還在時用檔案大小；已清除或不在磁碟上的，用可讀檔案的平均位元率估算。近 N 天真實錄音的時間跨度不足 N 天，或沒有真實錄音時，輸出會標示「樣本不足」。管理頁「保留天數」用同一組每日 MB，輸入天數時即時重算音訊總量與磁碟占比；推算占比 ≥ 85% 會以紅色標示。14 天保留約 70GB，正式環境建議預留 150GB 以上。目前測試 VM 只有 47GB／3.8GB RAM，僅供功能測試。
 
 ## 尚未決定（不要當成已完成）
 

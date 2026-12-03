@@ -1,6 +1,7 @@
 """python -m worker {import-once|transcribe-once|purge-once|run|transcribe-sample <file>|
                     retry <transcription_id> [--force]|test-data list|test-data purge [--yes]|
-                    audio-reconcile [--apply]|alert-check|bench [--model small] [--samples DIR]}"""
+                    audio-reconcile [--apply]|alert-check|bench [--model small] [--samples DIR]|
+                    capacity [--days 7]}"""
 
 import argparse
 import json
@@ -21,7 +22,7 @@ def main(argv=None) -> int:
     p.add_argument("command",
                    choices=["import-once", "transcribe-once", "purge-once", "run",
                             "transcribe-sample", "retry", "test-data", "audio-reconcile",
-                            "alert-check", "bench"])
+                            "alert-check", "bench", "capacity"])
     p.add_argument("file", nargs="?",
                    help="sample 檔案、retry 的 id，或 test-data 的 list／purge")
     p.add_argument("--force", action="store_true", help="retry 已 completed 的項目（會覆寫結果）")
@@ -29,6 +30,7 @@ def main(argv=None) -> int:
     p.add_argument("--apply", action="store_true", help="audio-reconcile 時才改資料")
     p.add_argument("--model", default=None, help="bench 的模型名稱；省略時沿用環境")
     p.add_argument("--samples", default=None, help="bench 的樣本目錄或單一音檔")
+    p.add_argument("--days", default="7", help="capacity 往回看的天數，須為正整數")
     a = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.command == "transcribe-sample":
@@ -45,6 +47,8 @@ def main(argv=None) -> int:
         from worker.transcribe.bench import bench_command
 
         return bench_command(a.model, a.samples)
+    if a.command == "capacity":
+        return capacity_command(a.days)
     cfg = WorkerSettings.from_env()
     if a.command == "retry":
         if not a.file:
@@ -79,6 +83,33 @@ def main(argv=None) -> int:
                           for o in out], ensure_ascii=False))
         return 0
     build_scheduler(cfg).start()
+    return 0
+
+
+def capacity_command(days_raw: str) -> int:
+    """依近 N 天真實錄音估算容量。不寫資料庫。"""
+    if not str(days_raw).isdigit() or int(days_raw) < 1:
+        print("days 必須是正整數", file=sys.stderr)
+        return 2
+    try:
+        cfg = WorkerSettings.from_env()
+        engine = create_engine(cfg.database_url)
+        try:
+            factory = sessionmaker(engine)
+            with factory() as session:
+                from api.app.capacity import estimate, format_report
+                from worker.lifecycle.purge import read_retention_days
+
+                report = estimate(
+                    session, cfg.storage_root,
+                    retention_days=read_retention_days(session), days=int(days_raw),
+                )
+        finally:
+            engine.dispose()
+    except Exception as exc:
+        print(type(exc).__name__, file=sys.stderr)
+        return 1
+    print(format_report(report))
     return 0
 
 

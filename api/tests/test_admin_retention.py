@@ -88,8 +88,13 @@ def test_get_missing_row_does_not_insert(client, db_session):
     db_session.flush()
     r = client.get("/api/admin/settings/retention", headers=AUTH)
     assert r.status_code == 200
-    assert r.json() == {
-        "retention_days": 14, "min": 1, "max": 365, "updated_at": None, "updated_by": None,
+    body = r.json()
+    assert body["retention_days"] == 14
+    assert body["min"] == 1 and body["max"] == 365
+    assert body["updated_at"] is None and body["updated_by"] is None
+    assert set(body["capacity_estimate"]) >= {
+        "sample_sufficient", "daily_mb", "estimated_total_mb", "disk_total_bytes",
+        "disk_used_bytes", "projected_disk_used_pct", "over_threshold",
     }
     assert db_session.get(Setting, KEY) is None
     assert _audits(db_session) == []
