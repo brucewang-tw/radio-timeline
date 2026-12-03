@@ -1,0 +1,42 @@
+{
+  "description": "回歸樣本。真實 Airband 錄音尚未到位，這四段是合成音。替換方式見 README。",
+  "import_timezone": "UTC",
+  "items": [
+    {
+      "file": "118100/2026/11/11/118100_20261111_013015.mp3",
+      "channel_key": "118100",
+      "frequency_mhz": "118.1",
+      "started_at": "2026-11-11T01:30:15Z",
+      "duration_ms": 1045,
+      "duration_tolerance_ms": 80,
+      "started_at_tolerance_ms": 0
+    },
+    {
+      "file": "118100/2026/11/11/118100_20261111_041500.mp3",
+      "channel_key": "118100",
+      "frequency_mhz": "118.1",
+      "started_at": "2026-11-11T04:15:00Z",
+      "duration_ms": 1228,
+      "duration_tolerance_ms": 80,
+      "started_at_tolerance_ms": 0
+    },
+    {
+      "file": "121600/2026/11/11/121600_20261111_020000.mp3",
+      "channel_key": "121600",
+      "frequency_mhz": "121.6",
+      "started_at": "2026-11-11T02:00:00Z",
+      "duration_ms": 1541,
+      "duration_tolerance_ms": 80,
+      "started_at_tolerance_ms": 0
+    },
+    {
+      "file": "4856125/2026/11/12/4856125_20261112_033015.mp3",
+      "channel_key": "4856125",
+      "frequency_mhz": "485.6125",
+      "started_at": "2026-11-12T03:30:15Z",
+      "duration_ms": 2038,
+      "duration_tolerance_ms": 80,
+      "started_at_tolerance_ms": 0
+    }
+  ]
+}

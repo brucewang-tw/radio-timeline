@@ -20,10 +20,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from api.app.models import Recording, Transcription
+from worker.eval.paths import eval_root, is_within
 from worker.importer.dedupe import Decision
 
 INVALID_AUDIO = "INVALID_AUDIO"
 IO_ERROR = "IO_ERROR"
+EVAL_SAMPLE = "EVAL_SAMPLE"
 TAIPEI = ZoneInfo("Asia/Taipei")
 FFPROBE = os.environ.get("FFPROBE_PATH", "ffprobe")
 FFPROBE_TIMEOUT = 60
@@ -77,6 +79,8 @@ def import_one(session: Session, decision: Decision, storage_root: str | Path,
     """匯入單一新檔。成功時在 savepoint 內寫 recording+transcription（呼叫端 commit）。"""
     assert decision.kind == "new" and decision.content_hash
     c = decision.candidate
+    if is_within(Path(c.path), eval_root()):
+        return IngestResult("error", c.path, reason=EVAL_SAMPLE, message="樣本集不匯入")
     try:
         duration_ms = probe_duration_ms(c.path)
     except InvalidAudio as exc:

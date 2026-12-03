@@ -19,11 +19,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api.app.models import Recording
+from worker.eval.paths import eval_root, is_within
 from worker.importer.parser import ParsedFile, ParseError, parse, parse_under_root
 
 UNKNOWN_CHANNEL = "UNKNOWN_CHANNEL"
 CHANNEL_INACTIVE = "CHANNEL_INACTIVE"
 IO_ERROR = "IO_ERROR"
+EVAL_SAMPLE = "EVAL_SAMPLE"
 MIN_AGE_SECONDS = 60
 
 
@@ -98,10 +100,14 @@ def scan(
 ) -> ScanResult:
     now = time.time() if now is None else now
     res = ScanResult()
+    blocked = eval_root()
     for root in roots:
         for p in iter_mp3([root]):
             path = str(p)
             res.files_seen += 1
+            if is_within(p, blocked):
+                res.add_error(path, EVAL_SAMPLE, "樣本集不匯入")
+                continue
             try:
                 st = p.stat()
             except OSError as exc:

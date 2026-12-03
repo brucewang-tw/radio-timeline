@@ -255,6 +255,8 @@ id radio >/dev/null 2>&1 || useradd --system --home /var/lib/radio-timeline --sh
 install -d -o radio -g radio -m 755 \
   /audio /var/lib/radio-timeline /var/lib/radio-timeline/audio \
   /var/lib/radio-timeline/hf /var/lib/radio-timeline/models
+# CER 樣本不在 STORAGE_ROOT，目錄 750，不給網頁程序讀。
+install -d -o radio -g radio -m 750 /var/lib/radio-timeline/eval
 install -d -m 755 /etc/radio-timeline
 
 if [[ ! -f "$ENVF" ]]; then
@@ -265,6 +267,7 @@ DATABASE_URL=postgresql+psycopg://radio:${pw}@127.0.0.1:5432/radio_timeline
 IMPORT_ROOTS=/audio
 IMPORT_ALLOWED_BASES=/audio
 STORAGE_ROOT=/var/lib/radio-timeline/audio
+EVAL_ROOT=/var/lib/radio-timeline/eval
 TRANSCRIBE_ENGINE=faster_whisper
 TRANSCRIBE_MODEL=small
 TRANSCRIBE_MODEL_PATH=
@@ -298,6 +301,7 @@ chmod 600 "$ENVF"
 chown root:root "$ENVF"
 "$PY" "$DEPLOY/model_setup.py" upsert-env --file "$ENVF" \
   --set "IMPORT_ALLOWED_BASES=/audio" \
+  --set "EVAL_ROOT=/var/lib/radio-timeline/eval" \
   --set "RADIO_MODE=${MODE_ARG:-test}" \
   --set "MODEL_DIR=/var/lib/radio-timeline/models" \
   --set "TRANSCRIBE_MODEL_PATH=" \
