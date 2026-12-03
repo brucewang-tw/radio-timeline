@@ -24,12 +24,24 @@ export type AdminChannel = {
   updated_at: string;
 };
 
+export type CapacityEstimate = {
+  sample_sufficient: boolean;
+  daily_mb: number;
+  estimated_total_mb: number;
+  current_audio_bytes: number;
+  disk_total_bytes: number | null;
+  disk_used_bytes: number | null;
+  projected_disk_used_pct: number | null;
+  over_threshold: boolean;
+};
+
 export type Retention = {
   retention_days: number;
   min: number;
   max: number;
   updated_at: string | null;
   updated_by: string | null;
+  capacity_estimate: CapacityEstimate;
 };
 
 export type ImportJob = {

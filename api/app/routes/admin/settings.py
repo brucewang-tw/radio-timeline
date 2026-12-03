@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from api.app.actor import Actor
 from api.app.audit import write_audit
+from api.app.capacity import estimate
+from api.app.config import storage_root
 from api.app.db import DbSession
 from api.app.errors import ApiError
 from api.app.models import Setting
@@ -31,11 +33,8 @@ def mount(router: APIRouter) -> None:
     def get_retention(s: DbSession):
         row = s.get(Setting, KEY)
         if row is None:
-            return {
-                "retention_days": 14, "min": MIN_DAYS, "max": MAX_DAYS,
-                "updated_at": None, "updated_by": None,
-            }
-        return _out(row)
+            return _public(s, 14, None, None)
+        return _out(s, row)
 
     @router.put("/settings/retention")
     def put_retention(body: dict, s: DbSession, actor: Actor, request: Request):
@@ -45,7 +44,7 @@ def mount(router: APIRouter) -> None:
         row.value = days
         row.updated_at = datetime.now(UTC)
         row.updated_by = actor
-        out = _out(row)
+        out = _out(s, row)
         write_audit(
             s, actor=actor, action="settings.retention.update", target_type="settings",
             target_id=KEY, source_ip=_client_ip(request),
@@ -71,13 +70,32 @@ def _days(value: object) -> int:
     return value
 
 
-def _out(row: Setting) -> dict:
+def _out(session: Session, row: Setting) -> dict:
+    return _public(session, _days(row.value), iso(row.updated_at), row.updated_by)
+
+
+def _public(session: Session, days: int, updated_at: str | None, updated_by: str | None) -> dict:
+    report = estimate(session, storage_root(), retention_days=days)
     return {
-        "retention_days": _days(row.value),
+        "retention_days": days,
         "min": MIN_DAYS,
         "max": MAX_DAYS,
-        "updated_at": iso(row.updated_at),
-        "updated_by": row.updated_by,
+        "updated_at": updated_at,
+        "updated_by": updated_by,
+        "capacity_estimate": _estimate_fields(report),
+    }
+
+
+def _estimate_fields(report: dict) -> dict:
+    return {
+        "sample_sufficient": report["sample_sufficient"],
+        "daily_mb": report["daily_mb"],
+        "estimated_total_mb": report["estimated_total_mb"],
+        "current_audio_bytes": report["current_audio_bytes"],
+        "disk_total_bytes": report["disk_total_bytes"],
+        "disk_used_bytes": report["disk_used_bytes"],
+        "projected_disk_used_pct": report["projected_disk_used_pct"],
+        "over_threshold": report["over_threshold"],
     }
 
 
