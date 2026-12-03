@@ -393,6 +393,44 @@ def stop_services() -> None:
         systemctl("stop", name)
 
 
+def configured_eval_root(env_file: Path) -> Path:
+    """升級後的 EVAL_ROOT。環境檔優先，空白則用預設，不讀取檔案內容以外的密鑰。"""
+    raw = ""
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        if line.startswith("EVAL_ROOT="):
+            raw = line.split("=", 1)[1].strip()
+            break
+    if not raw:
+        raw = os.environ.get("EVAL_ROOT", "").strip()
+    return Path(raw or "/var/lib/radio-timeline/eval")
+
+
+def ensure_eval_dir(path: Path) -> None:
+    """建立 EVAL_ROOT。目錄已在時只調整目錄本身的權限，不刪、不改裡面的檔案。
+
+    與 install.sh 相同：mode 750。以 root 執行且 radio 帳號存在時，擁有者為 radio:radio。
+    """
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        os.chmod(path, 0o750)
+    except OSError as exc:
+        raise UpgradeError("無法建立 EVAL_ROOT", rollback=False) from exc
+    if os.geteuid() != 0:
+        return
+    import grp
+    import pwd
+
+    try:
+        uid = pwd.getpwnam("radio").pw_uid
+        gid = grp.getgrnam("radio").gr_gid
+    except KeyError as exc:
+        raise UpgradeError("找不到 radio 帳號，無法設定 EVAL_ROOT", rollback=False) from exc
+    try:
+        os.chown(path, uid, gid)
+    except OSError as exc:
+        raise UpgradeError("無法設定 EVAL_ROOT 擁有者", rollback=False) from exc
+
+
 def prune_releases(releases: Path, keep_names: set[str]) -> None:
     dirs = [item for item in releases.iterdir() if item.is_dir() and not item.is_symlink()]
     dirs.sort(key=lambda item: item.stat().st_mtime, reverse=True)
@@ -473,6 +511,7 @@ def run(argv: list[str] | None = None) -> None:
         if previous is not None and new_release.resolve() == previous.resolve():
             raise UpgradeError("不能覆蓋正在使用的 release", rollback=False)
         fill_missing_env(new_release, env_file)
+        ensure_eval_dir(configured_eval_root(env_file))
         recorded = revision_of(database_url())
         sync_release(new_release)
         check_model(new_release)
