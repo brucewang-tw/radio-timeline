@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVICES = ("radio-api", "radio-worker", "radio-web")
 ENV_DEFAULTS = (
     ("IMPORT_ALLOWED_BASES", "/audio"),
+    ("EVAL_ROOT", "/var/lib/radio-timeline/eval"),
     ("RADIO_MODE", "test"),
     ("MODEL_DIR", "/var/lib/radio-timeline/models"),
     ("TRANSCRIBE_MODEL_PATH", ""),

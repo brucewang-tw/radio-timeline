@@ -53,9 +53,28 @@ retry 結束碼：0 成功；2 找不到／id 無效；3 狀態不允許（proce
 實驗室機器就位後，建議把 `lab:/export` 以唯讀 NFS 掛到獨立路徑（例如 `/mnt/lab-export`），把該路徑加進 `IMPORT_ALLOWED_BASES`，再到管理頁「錄音來源」改選。不要直接蓋到測試 VM 既有的 `/audio` 上。這份程式沒有做掛載。仿造的目錄在 `tests/fixtures/export/`（6 位、7 位、中文、以及 121600／121700 共用的 TPE_Ground），整合測試用它跑完整匯入。
 自動重試：第 1 次失敗 1 分鐘後、第 2 次失敗 5 分鐘後重試，第 3 次失敗即 failed；單檔逾時 max(音長×5, 120 秒)。
 
+## 辨識準確度與回歸樣本（TK-59）
+
+`EVAL_ROOT` 預設 `/var/lib/radio-timeline/eval`，可用環境變數 `EVAL_ROOT` 或 `--set` 改。它不在 `STORAGE_ROOT`（`/var/lib/radio-timeline/audio`）底下。兩邊路徑重疊時 `eval-cer` 結束碼 2。掃描到這個目錄裡的 mp3 不會匯入；音訊 API 即使資料庫的 `storage_key` 指到這裡也回 404。不要把 `EVAL_ROOT` 設成 `IMPORT_ROOTS`，也不要把樣本複製進匯入目錄、`STORAGE_ROOT` 或 `web/`。
+
+```bash
+uv run python -m worker eval-cer --model small
+uv run python -m worker eval-cer --set /var/lib/radio-timeline/eval --json /tmp/cer.json
+```
+
+樣本集是 `EVAL_ROOT/manifest.jsonl`，一行一個 JSON：`{"file": "相對 EVAL_ROOT 的路徑", "reference": "標準答案"}`。`file` 不可為絕對路徑，也不可用 `..` 離開目錄。正式樣本以 30 段起步；少於 30 段仍會算完，並在標準錯誤印出提醒。
+
+CER 比對前，標準答案與模型輸出都去掉標點與空白，再用 OpenCC `s2twp` 轉成台灣繁體。每段 CER ＝ Levenshtein 字距離 ÷ 標準答案字數。整體 CER ＝ 全部距離加總 ÷ 全部標準答案字數。標準輸出每個檔一行，最後一行是 `overall`。`--json` 另存距離、字數、CER、模型輸出與正規化後的文字，供日後比較。這支指令不寫資料庫。
+
+標註：先跑一輪，把 JSON 裡的 `hypothesis` 當初稿。模型輸出只是初稿，由 Bruce 校正後才寫進 `reference` 當標準答案。不要把模型輸出直接當成標準答案。
+
+回歸樣本在 `tests/fixtures/regression/`（`manifest.json` 加上少量 mp3，合計不超過 20 段、20MB）。檔名是 `{channel_key}_{YYYYMMDD}_{HHMMSS}.mp3`，並放在 airband 路徑 `{頻率目錄}/YYYY/MM/DD/`，這樣匯入會得到 `channel_key`、`frequency_mhz` 與 `started_at`。manifest 記錄每段的預期頻道、頻率、`started_at`（UTC、結尾 Z、無毫秒）、`duration_ms` 與容差。目前這四段是合成音，真實 Airband 錄音還沒到位。
+
+補入真實錄音時：用同樣的檔名與目錄規則換掉 mp3，單次仍維持 20 段與 20MB 以內；用 ffprobe 量到的長度更新 `duration_ms`（容差看容器與串流的差距，合成檔用 80 毫秒）。`started_at` 要與檔名時間加上 `import_timezone` 一致。不要把這些檔放進 `EVAL_ROOT`、`STORAGE_ROOT` 或任何網頁目錄。改完跑 `uv run pytest worker/tests/test_regression_set.py`。這個測試只建暫存資料庫與暫存 `STORAGE_ROOT`，不寫正式庫。
+
 ## 部署與更新（TK-25）
 
-安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。服務跑在 `/opt/radio-timeline/current`。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、IMPORT_ALLOWED_BASES、STORAGE_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_MODEL_PATH、MODEL_DIR、RADIO_MODE、TRANSCRIBE_CONCURRENCY=1、HF_HOME、管理端見下節），改完 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。`radio-api` 與 `radio-worker` 都以 `radio` 使用者執行，所以匯入目錄要讓 `radio` 可讀。
+安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。服務跑在 `/opt/radio-timeline/current`。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、IMPORT_ALLOWED_BASES、STORAGE_ROOT、EVAL_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_MODEL_PATH、MODEL_DIR、RADIO_MODE、TRANSCRIBE_CONCURRENCY=1、HF_HOME、管理端見下節），改完 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。`radio-api` 與 `radio-worker` 都以 `radio` 使用者執行，所以匯入目錄要讓 `radio` 可讀。
 
 發行包：`bash deploy/build_release.sh` 產出 `dist/radio-timeline-0.9.0.tar.gz`（程式、`uv.lock`、已建置前端、`deploy/`、`VERSION`、`CHANGELOG.md`、`deploy/stt-selftest.mp3`）。`--with-model` 另產 `radio-timeline-0.9.0-offline.tar.gz`，多含 `models/faster-whisper-small/`。在 VM 上解開後執行 `sudo bash .../deploy/install.sh --mode test`。`--mode prod` 不種示範資料。
 

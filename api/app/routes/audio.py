@@ -4,6 +4,7 @@
 - Range 不合法或超出 → 416（Content-Range: bytes */size）；多重 Range 不支援 → 416。
 - 不存在 → 404；audio_present=false → 410 AUDIO_EXPIRED（B 版僅預留，P-04）。
 - 路徑只由 DB 的 storage_key 決定，並確認解析後仍在 STORAGE_ROOT 內（防路徑穿越）。
+- 解析後若落在 EVAL_ROOT（CER 樣本集）裡，同樣 404。樣本不經這個 API 送出。
 """
 
 import logging
@@ -20,6 +21,7 @@ from api.app.config import storage_root
 from api.app.db import DbSession
 from api.app.errors import ApiError
 from api.app.models import Channel, Recording
+from worker.eval.paths import eval_root, is_within
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("radio.api")
@@ -31,6 +33,8 @@ def _resolve(storage_key: str) -> Path | None:
     root = Path(storage_root()).resolve()
     p = (root / storage_key).resolve()
     if p != root and root not in p.parents:
+        return None
+    if is_within(p, eval_root()):
         return None
     return p
 
