@@ -74,11 +74,98 @@ CER 比對前，標準答案與模型輸出都去掉標點與空白，再用 Ope
 
 ## 部署與更新（TK-25）
 
-安裝步驟、目錄與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。服務跑在 `/opt/radio-timeline/current`。設定都在 `/etc/radio-timeline/env`（DATABASE_URL、IMPORT_ROOTS、IMPORT_ALLOWED_BASES、STORAGE_ROOT、EVAL_ROOT、TRANSCRIBE_MODEL=small、TRANSCRIBE_MODEL_PATH、MODEL_DIR、RADIO_MODE、TRANSCRIBE_CONCURRENCY=1、HF_HOME、管理端見下節），改完 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。`radio-api` 與 `radio-worker` 都以 `radio` 使用者執行，所以匯入目錄要讓 `radio` 可讀。
+目錄、帳號與服務位置見 [`deploy/VM_SETUP.md`](deploy/VM_SETUP.md)。M9 驗收狀態見 [`deploy/ACCEPTANCE_M9.md`](deploy/ACCEPTANCE_M9.md)。服務跑在 `/opt/radio-timeline/current`。設定都在 `/etc/radio-timeline/env`（600，root）。改完環境檔後 `sudo systemctl restart radio-api radio-worker`。若改了 `ADMIN_ALLOW_CIDRS` 或管理帳號，再跑一次 `sudo bash deploy/install.sh`（或至少重跑其中的 provision 並 `sudo nginx -t && sudo systemctl reload nginx`）。`radio-api` 與 `radio-worker` 都以 `radio` 執行，匯入目錄要讓 `radio` 可讀。
 
-發行包：`bash deploy/build_release.sh` 產出 `dist/radio-timeline-0.9.0.tar.gz`（程式、`uv.lock`、已建置前端、`deploy/`、`VERSION`、`CHANGELOG.md`、`deploy/stt-selftest.mp3`）。`--with-model` 另產 `radio-timeline-0.9.0-offline.tar.gz`，多含 `models/faster-whisper-small/`。在 VM 上解開後執行 `sudo bash .../deploy/install.sh --mode test`。`--mode prod` 不種示範資料。
+### 安裝
 
-git archive 或已經用扁平目錄裝在 `/opt/radio-timeline` 的機器，不必先打包：在來源目錄 `sudo bash deploy/install.sh --mode test`。腳本會改成 `releases/{VERSION}` 加 `current`，保留資料庫、環境檔已有密碼、htpasswd 與 `STORAGE_ROOT`。`TRANSCRIBE_MODEL_PATH` 有值時，worker 用這個目錄，不再用 `TRANSCRIBE_MODEL` 的名稱。自檢腳本是 `deploy/selftest_stt.sh`。
+```bash
+bash deploy/build_release.sh
+# dist/radio-timeline-0.9.0.tar.gz
+# 程式、uv.lock、已建置前端、deploy/、VERSION、CHANGELOG.md、deploy/stt-selftest.mp3
+
+bash deploy/build_release.sh --with-model
+# 另產 dist/radio-timeline-0.9.0-offline.tar.gz，多含 models/faster-whisper-small/
+```
+
+在 VM 上解開後：
+
+```bash
+sudo bash .../deploy/install.sh --mode test
+sudo bash .../deploy/install.sh --mode prod
+```
+
+`--mode test` 會種示範資料。`--mode prod` 不種。沒有帶 `--mode` 時，新環境的 `RADIO_MODE` 是 `test`；環境檔已有 `RADIO_MODE` 就沿用，不覆寫。明確帶了 `--mode` 卻和環境檔不同時，結束碼 1，任何變更前停止。
+
+正式模式在切換 `current` 之前檢查管理密碼與 `ADMIN_ALLOW_CIDRS`。帳號與密碼相同、少於 12 字、或在常見弱密碼清單，以及來源含 `0.0.0.0/0` 或 `::/0`，結束碼 3，訊息不含密碼。test 模式只印警告並繼續。測試 VM 的預設帳密是 `admin`／`admin`，只供這台功能測試機，正式模式不會接受。
+
+離線包裡的模型會複製到 `MODEL_DIR`（預設 `/var/lib/radio-timeline/models`）。`TRANSCRIBE_MODEL_PATH` 還是空的才寫上路徑；已有值不覆寫。沒有模型就依 `TRANSCRIBE_MODEL`（預設 `small`）線上下載。模型缺失或損壞、或 `deploy/selftest_stt.sh` 自檢失敗（空結果或超過 120 秒），結束碼 4。自檢音檔是合成短句，不是真實通聯。
+
+git archive 或已經用扁平目錄裝在 `/opt/radio-timeline` 的機器，不必先打包：在來源目錄 `sudo bash deploy/install.sh --mode test`。腳本會收成 `releases/{VERSION}` 加 `current`，保留資料庫、環境檔已有密碼、htpasswd 與 `STORAGE_ROOT`。
+
+安裝會建立 `EVAL_ROOT`（預設 `/var/lib/radio-timeline/eval`），`install -d -o radio -g radio -m 750`。這個目錄不在 `STORAGE_ROOT` 底下。虛擬環境是 `uv sync --frozen --no-dev --extra worker`。
+
+### 升級
+
+已安裝的機器用 `upgrade.sh`，不要對正在使用的 release 再跑 `install.sh` 去蓋掉它。
+
+```bash
+bash deploy/build_release.sh
+sudo bash /opt/radio-timeline/current/deploy/upgrade.sh /path/to/radio-timeline-0.9.0.tar.gz
+```
+
+成功時先印 `upgrade.backup:`（備份目錄），最後是 `upgrade.ok:`（新的 release 路徑）。同版本不會覆蓋正在使用的目錄，新目錄是 `releases/{VERSION}-{UTC 時間戳}`。
+
+失敗會寫 `upgrade.failed`，把資料庫退回升級前的 Alembic revision，`current` 指回舊版並重啟。若資料庫退不回去，服務停住，並印出剛才的備份目錄與 `restore.sh --from ... --force`。環境檔只補缺鍵（含 `EVAL_ROOT`），不覆寫、不印出密碼。升級也會建立 `EVAL_ROOT` 目錄（預設同上，權限 750，root 執行時擁有者 `radio:radio`），不刪裡面已有的檔案。
+
+升級成功後最多留下 3 個 release：這次新裝的、升級前 `current` 指到的，其餘再依修改時間由新到舊補滿 3 個，多的刪除。
+
+### 備份
+
+`radio-backup.timer` 每天 04:00（Asia/Taipei）執行 `deploy/backup.sh`。備份在 `BACKUP_ROOT`（預設 `/var/backups/radio-timeline`），每份目錄是 `YYYYMMDDTHHMMSSZ`，內有 `db.dump`、`transcripts.jsonl`、`config/`（環境檔與 htpasswd）和 `manifest.json`。目錄 700、檔案 600。`BACKUP_KEEP` 預設 14（允許 1–365），只刪這個目錄裡該格式的完整備份。音訊不備份。失敗時結束碼非 0，並寫 `backup.failed`。
+
+### 還原
+
+```bash
+sudo bash deploy/restore.sh --from /var/backups/radio-timeline/YYYYMMDDTHHMMSSZ
+sudo bash deploy/restore.sh --from DIR --force
+sudo bash deploy/restore.sh --from DIR --with-config --force
+```
+
+先核對 manifest 的 SHA-256，再看資料庫。頻道、錄音、逐字稿、句子、匯入工作或 audit 任一有資料，就必須加 `--force` 才會覆蓋；校驗失敗或拒絕覆蓋時不停服務。通過後才停 `radio-api`、`radio-worker`、`radio-web`，並先把現況 `pg_dump` 到 `BACKUP_ROOT/.restore-safety-*`（不進每日輪替）。接著 drop／create、`pg_restore`、`alembic upgrade head`、`audio-reconcile --apply`、啟動、等 health，再比對各表筆數。缺檔的錄音會變成 `audio_present=false`，並多一筆 `recording.audio_missing` audit。`--with-config` 才覆蓋環境檔與 htpasswd（600）。從零還原演練見驗收狀態，這次沒有在拋棄式 VM 上做。
+
+### 告警
+
+`ALERT_CHANNELS` 預設 `log`。`log` 必定啟用。可再加 `telegram`、`email`、`webhook`（逗號分隔）。下面只列環境鍵名稱，值留在 `/etc/radio-timeline/env`，不要寫進文件或日誌。
+
+| 管道 | 需要的鍵 | 預設 |
+|---|---|---|
+| log | 無 | 始終啟用 |
+| telegram | `ALERT_TELEGRAM_BOT_TOKEN`、`ALERT_TELEGRAM_CHAT_ID` | 空 |
+| email | `ALERT_SMTP_HOST`、`ALERT_SMTP_PORT`、`ALERT_SMTP_USER`、`ALERT_SMTP_PASSWORD`、`ALERT_EMAIL_TO` | port `587`，其餘空 |
+| webhook | `ALERT_WEBHOOK_URL` | 空 |
+
+| 鍵 | 預設 | 說明 |
+|---|---|---|
+| `ALERT_REPEAT_MINUTES` | `60` | 同一則未解除告警的重送間隔 |
+| `STALE_IMPORT_MINUTES` | `120` | 太久沒有真實錄音就告警 |
+| `BACKLOG_ALERT_MINUTES` | `60` | 最舊 pending 轉錄超過這個時間就送 `transcribe.backlog` |
+
+任一管道失敗只記 log，不中斷其他管道，也不把 token 或密碼寫進 log。管理頁「維運」可看未解除告警並送測試通知。
+
+### 量測
+
+這三支指令的 `--model` 省略時沿用環境。`bench` 與 `eval-cer` 不寫資料庫。`capacity` 只讀錄音與磁碟。
+
+```bash
+python -m worker bench
+python -m worker bench --model small --samples /path/to/clips
+python -m worker capacity
+python -m worker capacity --days 14
+python -m worker eval-cer
+python -m worker eval-cer --model small --set /var/lib/radio-timeline/eval --json /tmp/cer.json
+```
+
+`bench` 省略 `--samples` 時用 `deploy/stt-selftest.mp3`，輸出 RTF。`capacity` 的 `--days` 須為正整數，預設 7；近 N 天真實錄音的時間跨度不足 N 天，或沒有真實錄音時，輸出標示「樣本不足」。`eval-cer` 省略 `--set` 時用 `EVAL_ROOT`。正式樣本以 30 段起步；少於 30 段仍會算完，並在標準錯誤印出提醒。比對規則、標註方式與回歸樣本見上方 TK-59。
 
 ## 管理端存取（TK-32，F-016）
 
@@ -96,9 +183,7 @@ git archive 或已經用扁平目錄裝在 `/opt/radio-timeline` 的機器，不
 
 `--mode prod` 在切換 `current` 與服務之前檢查管理密碼與來源。帳號與密碼相同、`admin` 這類常見弱密碼、或長度少於 12，以及 `ADMIN_ALLOW_CIDRS` 含 `0.0.0.0/0` 或 `::/0`，安裝結束碼 3，訊息不包含密碼。`--mode test` 只印警告並繼續（測試 VM 的 `admin/admin` 因此不會被改掉）。沒有帶 `--mode` 時沿用環境檔的 `RADIO_MODE`，不會覆寫它。若明確帶了 `--mode` 但和環境檔不同，安裝在任何變更前以結束碼 1 停止；請改環境檔的 `RADIO_MODE`，或不帶 `--mode`。其中一邊是 `prod` 時，不會降級成 `test` 繼續。
 
-`radio-backup.timer` 每天 04:00（Asia/Taipei）執行 `deploy/backup.sh`。備份在 `BACKUP_ROOT`（預設 `/var/backups/radio-timeline`），每份目錄是 `YYYYMMDDTHHMMSSZ`，內有 `db.dump`、`transcripts.jsonl`、`config/`（環境檔與 htpasswd）和 `manifest.json`。目錄 700、檔案 600。`BACKUP_KEEP` 預設 14（1–365），只刪這個目錄裡該格式的完整備份。音訊不備份。失敗時結束碼非 0，並寫 `backup.failed` 到 journald（對外告警是 TK-56）。
-
-還原：`sudo bash deploy/restore.sh --from BACKUP_ROOT/YYYYMMDDTHHMMSSZ`。先核對 manifest 的 SHA-256，再看資料庫。頻道、錄音、逐字稿、句子、匯入工作或 audit 任一有資料，就視為已有資料，必須加 `--force` 才會覆蓋。通過後才停 `radio-api`、`radio-worker`、`radio-web`，並先把現況 `pg_dump` 到 `BACKUP_ROOT/.restore-safety-*`（不進每日輪替）。接著 drop／create、`pg_restore`、`alembic upgrade head`、`audio-reconcile --apply`、啟動、等 health，再比對各表筆數。缺檔的錄音會變成 `audio_present=false`，並多一筆 `recording.audio_missing` audit，所以 audit 筆數會比 manifest 多 1；其餘表要一致。`--with-config` 才覆蓋環境檔與 htpasswd（600）。從零還原演練留到拋棄式 VM。`TLS_MODE` 不是 `none` 時，80 轉到 443；`/admin` 與 `/api/admin` 在 443 仍要內網白名單與 htpasswd。
+備份、還原與升級的指令見上面「部署與更新」。`TLS_MODE` 不是 `none` 時，80 轉到 443；`/admin` 與 `/api/admin` 在 443 仍要內網白名單與 htpasswd。
 
 - htpasswd：`/etc/nginx/radio-timeline.htpasswd`（640 `root:www-data`），由 install.sh 從環境檔產生，不進 git。
 - allow 清單：`/etc/nginx/snippets/radio-timeline-admin-allow.conf`。
@@ -111,22 +196,7 @@ git archive 或已經用扁平目錄裝在 `/opt/radio-timeline` 的機器，不
 - 匯入來源（TK-45）：`GET`／`PUT /api/admin/settings/import-source`。`settings.import_roots` 是 json 字串陣列，有非空值就蓋過 `IMPORT_ROOTS`；`settings.import_timezone` 是 json 字串，預設 `UTC`，只允許 `UTC` 與 `Asia/Taipei`，只影響 airband。舊版路徑仍固定台北時間。`IMPORT_ALLOWED_BASES`（冒號或逗號分隔，預設 `/audio`）限定可寫入的絕對路徑；路徑經 realpath 後必須落在某個基底上，而且當時要存在、可讀。否則 400，設定不變。成功的 PUT 寫 `settings.import_source.update`，不自動掃描、也不掛載。排程、`POST /api/admin/import-jobs` 與 `import-once` 都讀這組設定。可讀性以行程使用者檢查；api 與 worker 都是 `radio`。
 - 匯入紀錄（TK-37）：`GET /api/admin/import-jobs?page=1&page_size=50`（`page_size` ≤ 200）。`POST /api/admin/import-jobs` 依上面的來源設定手動跑一輪（202）；已有 `running` 回 409。成功觸發寫 `import.manual_trigger`。
 - 管理介面（TK-38）：`/admin` 桌面頁（頻道、轉錄、保留天數、匯入紀錄、操作紀錄），文案為繁體中文，時間顯示台北。頁面只呼叫同源 `/api/admin/*`（驗證仍由 Nginx basic auth 負責）。轉錄頁改句子時仍讀公開的逐字稿內容。公開河道頁不變。
-- 監控（TK-41／TK-50／TK-56／TK-57）：`GET /api/health` 回 `version`、`db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`、`last_recording_at`、`open_alerts`。`version` 讀該版目錄的 `VERSION`（目前 `0.9.0`）；檔案不在或讀不到時為 `unknown`，health 仍回應。磁碟 ≥ 85% 或有未解除告警時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘查磁碟，每 5 分鐘查匯入目錄、太久沒有真實錄音與最近一次匯入失敗。管道由 `ALERT_CHANNELS` 決定（`log` 必定啟用，另可加 `telegram`、`email`、`webhook`）。管理頁「維運」可看未解除告警、轉錄 RTF 與是否跟得上，並送測試通知。`python -m worker bench` 用樣本量 RTF，不寫資料庫。變更摘要見根目錄 `CHANGELOG.md`。
-
-### 更新
-
-已安裝的機器用 `upgrade.sh`，不要對正在使用的 `releases/0.9.0` 再跑一次 `install.sh` 去蓋掉它。
-
-```bash
-# 開發機：
-bash deploy/build_release.sh
-# 產出 dist/radio-timeline-0.9.0.tar.gz
-
-# 測試 VM：
-sudo bash /opt/radio-timeline/current/deploy/upgrade.sh /path/to/radio-timeline-0.9.0.tar.gz
-```
-
-成功時會先看到 `upgrade.backup:`（備份目錄），最後是 `upgrade.ok:`（新的 release 路徑）。若 `releases/0.9.0` 已存在，新目錄會是 `releases/0.9.0-時間戳`，舊目錄留著。失敗時會寫 `upgrade.failed`，把資料庫退回升級前的 Alembic revision，`current` 指回舊版並重啟。若資料庫退不回去，服務會停住，並印出剛才的備份目錄與 `restore.sh --from ... --force`。環境檔只補缺鍵，不覆寫、不印出密碼。安全檢查以環境檔的 `RADIO_MODE` 為準。
+- 監控（TK-41／TK-50／TK-56／TK-57）：`GET /api/health` 回 `version`、`db`、`disk_used_pct`、`queue.pending`／`failed`、`last_import_at`、`last_recording_at`、`open_alerts`。`version` 讀該版目錄的 `VERSION`（目前 `0.9.0`）；檔案不在或讀不到時為 `unknown`，health 仍回應。磁碟 ≥ 85% 或有未解除告警時 `status` 為 `warn`（仍 200）；DB 失敗為 503 `status=error`。`radio-worker` 每 10 分鐘查磁碟，每 5 分鐘查匯入目錄、太久沒有真實錄音與最近一次匯入失敗。管道與門檻見上面「告警」。管理頁「維運」可看未解除告警、轉錄 RTF 與是否跟得上，並送測試通知。變更摘要見根目錄 `CHANGELOG.md`。
 
 ### 營運指令（VM 上）
 
@@ -143,14 +213,8 @@ journalctl -u radio-api -u radio-worker -u radio-web -f
 `radio-api`、`radio-worker`、`radio-web` 的標準輸出都進 journald。磁碟 ≥ 85% 時 worker 每 10 分鐘寫一筆 warn，並送出 `disk.high`。備份或升級失敗會送 `backup.failed`、`upgrade.failed`；通知失敗不會改掉原本的結束碼。
 
 ### 磁碟估算
-每日 MB ＝ Σ 頻道每日錄音秒數 × 位元率 kbps ÷ 8 ÷ 1000。所需空間約等於每日 MB × 保留天數，再加上資料庫與各份備份的大小。頻道上限約 30。位元率、每日錄音量待正式掛載後實測；下面的 70GB 只是規劃量級，不是實測值。
 
-```bash
-python -m worker capacity
-python -m worker capacity --days 14
-```
-
-指令只讀資料庫與音檔。音檔還在時用檔案大小；已清除或不在磁碟上的，用可讀檔案的平均位元率估算。近 N 天真實錄音的時間跨度不足 N 天，或沒有真實錄音時，輸出會標示「樣本不足」。管理頁「保留天數」用同一組每日 MB，輸入天數時即時重算音訊總量與磁碟占比；推算占比 ≥ 85% 會以紅色標示。14 天保留約 70GB，正式環境建議預留 150GB 以上。目前測試 VM 只有 47GB／3.8GB RAM，僅供功能測試。
+每日 MB ＝ Σ 頻道每日錄音秒數 × 位元率 kbps ÷ 8 ÷ 1000。所需空間約等於每日 MB × 保留天數，再加上資料庫與各份備份的大小。頻道上限約 30。指令見上面「量測」的 `capacity`。音檔還在時用檔案大小；已清除或不在磁碟上的，用可讀檔案的平均位元率估算。管理頁「保留天數」用同一組每日 MB，輸入天數時即時重算音訊總量與磁碟占比；推算占比 ≥ 85% 會以紅色標示。14 天保留約 70GB 只是規劃量級，不是實測值。正式環境建議預留 150GB 以上。目前測試 VM 只有 47GB／3.8GB RAM，僅供功能測試。
 
 ## 尚未決定（不要當成已完成）
 

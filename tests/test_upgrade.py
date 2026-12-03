@@ -140,7 +140,8 @@ def _base_env(url: str, tmp: Path, app: Path, health: str) -> dict[str, str]:
     env_file = tmp / "env"
     env_file.write_text(
         f"DATABASE_URL={url}\nADMIN_PASSWORD={SECRET}\nRADIO_MODE=test\n"
-        f"TRANSCRIBE_MODEL_PATH={model}\nBACKUP_ROOT={tmp / 'backups'}\n",
+        f"TRANSCRIBE_MODEL_PATH={model}\nBACKUP_ROOT={tmp / 'backups'}\n"
+        f"EVAL_ROOT={tmp / 'eval'}\n",
         encoding="utf-8",
     )
     env_file.chmod(0o600)
@@ -162,6 +163,7 @@ def _base_env(url: str, tmp: Path, app: Path, health: str) -> dict[str, str]:
         "RADIO_UPGRADE_HEALTH_CMD": health,
         "RADIO_UPGRADE_STT_CMD": "true",
         "RADIO_MODEL_DOWNLOAD": "offline",
+        "EVAL_ROOT": str(tmp / "eval"),
     })
     return env
 
@@ -284,6 +286,29 @@ def _upgrade_mod():
     assert spec.loader is not None
     spec.loader.exec_module(module)
     return module
+
+
+def test_ensure_eval_dir_creates_mode_750_and_keeps_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _upgrade_mod()
+    target = tmp_path / "nested" / "eval"
+    module.ensure_eval_dir(target)
+    assert target.is_dir()
+    assert stat.S_IMODE(target.stat().st_mode) == 0o750
+    marker = target / "kept.mp3"
+    marker.write_bytes(b"keep-me")
+    target.chmod(0o755)
+    module.ensure_eval_dir(target)
+    assert marker.read_bytes() == b"keep-me"
+    assert list(target.iterdir()) == [marker]
+    assert stat.S_IMODE(target.stat().st_mode) == 0o750
+    env_file = tmp_path / "env"
+    monkeypatch.delenv("EVAL_ROOT", raising=False)
+    env_file.write_text("EVAL_ROOT=\nRADIO_MODE=test\n", encoding="utf-8")
+    assert module.configured_eval_root(env_file) == Path("/var/lib/radio-timeline/eval")
+    env_file.write_text(f"EVAL_ROOT={target}\n", encoding="utf-8")
+    assert module.configured_eval_root(env_file) == target
 
 
 def test_health_polls_until_ready(monkeypatch: pytest.MonkeyPatch) -> None:
