@@ -11,7 +11,7 @@
 | T-060 | 確認碼不對時不刪任何資料 | 通過 | 同上 |
 | T-061 | 確認碼正確時只刪測試資料 | 通過 | 同上 |
 | T-062 | `test-data` 沒有 `--yes` 只列出，有 `--yes` 才刪 | 通過 | 同上 |
-| T-063 | 儲存庫沒有名為 T-063 的測試 | 無此測試 | T-058～T-062 已覆蓋測試資料的標記、計數、確認碼與 CLI。不把缺號標成通過 |
+| T-063 | 管理頁一鍵刪除：確認字串不是 `DELETE-TEST-DATA` 不能送出；完成後顯示刪除筆數 | 通過 | `tests/e2e/test_data_t063.mjs`。Playwright 打開 `/admin/test-data`，API 由頁面攔截模擬，不打真實資料庫，也不在測試 VM 刪除。空字串與大小寫不符時送出鈕停用且沒有送出；正確字串送出後顯示已刪除的錄音、逐字稿與句子筆數 |
 | T-064 | 發行包含程式、已建置前端、自檢音檔；`--with-model` 另含模型 | 通過 | `tests/test_release_install.py::test_T064_release_with_and_without_model` |
 | T-065 | 乾淨 VM 離線安裝 | 暫緩（Bruce 2026-12-03 決定先不開拋棄式 VM） | 發行包內容由 T-064 檢查。沒有在乾淨機器上解開離線包裝一次 |
 | T-066 | 模型缺失或損壞時安裝結束碼 4 | 通過 | `tests/test_release_install.py` 的 `test_T066_missing_model_exits_4`、`test_T066_corrupt_bundle_exits_4` |
