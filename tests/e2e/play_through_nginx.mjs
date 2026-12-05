@@ -1,7 +1,7 @@
 // 透過 Nginx 驗證整段播放（2026-11-05 需求變更）。用法（在 web/ 下）：
-// BASE=http://VM REC_ID=<已轉錄 id> node ../tests/e2e/play_through_nginx.mjs
+// BASE=http://127.0.0.1 REC_ID=<已轉錄 id> node ../tests/e2e/play_through_nginx.mjs
 import { chromium } from "playwright";
-const B = process.env.BASE ?? "http://192.168.100.183";
+const B = process.env.BASE ?? "http://127.0.0.1";
 const ID = process.env.REC_ID;
 if (!ID) { console.error("REC_ID required"); process.exit(2); }
 const b = await chromium.launch({
