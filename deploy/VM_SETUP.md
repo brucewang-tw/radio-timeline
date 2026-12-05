@@ -77,7 +77,7 @@ python -m worker eval-cer --model small --set DIR --json /tmp/cer.json
 
 `--mode prod` 若管理密碼與帳號相同、少於 12 字、或在常見弱密碼清單，或 `ADMIN_ALLOW_CIDRS` 含 `0.0.0.0/0`、`::/0`，在切換 `current` 之前以結束碼 3 停止，不印出密碼。`--mode test` 只警告。沒有帶 `--mode` 時沿用環境檔。兩者都寫了但不一樣時，以結束碼 1 停止，不覆寫 `RADIO_MODE`。`TLS_MODE=none` 維持 HTTP。`selfsigned` 把自簽憑證放在 `TLS_CERT_PATH`／`TLS_KEY_PATH`（預設 `/etc/radio-timeline/tls/`，金鑰 600，已存在不覆寫）。`custom` 使用那兩個已存在的檔。`letsencrypt` 尚未支援。不是 `none` 時 80 轉 443，管理路徑在 443 仍要白名單與 htpasswd。測試 VM 維持 `TLS_MODE=none`。
 
-管理端預設允許 `127.0.0.1`、`::1`、`192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`（本機、家用網段、常見 VPN／WireGuard）。清單外 403，清單內未帶帳密 401。帳號預設 `admin`，密碼只在環境檔。測試 VM 的功能測試預設是 `admin`／`admin`，正式模式會拒絕這組。`GET /api/admin/whoami` 回 `{"actor":"<basic auth 使用者>"}`。驗收可跑 `bash deploy/nginx/check_admin_access.sh`（臨時 Nginx，不改系統站台）。
+管理端預設允許 `127.0.0.1`、`::1`、`192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`（本機、家用網段、常見 VPN／WireGuard）。清單外 403，清單內未帶帳密 401。帳號預設 `admin`，密碼只在環境檔。功能測試用的管理帳密只放在該機環境檔，不要寫進倉庫；正式模式會拒絕弱密碼（包括帳號與密碼相同）。`GET /api/admin/whoami` 回 `{"actor":"<basic auth 使用者>"}`。驗收可跑 `bash deploy/nginx/check_admin_access.sh`（臨時 Nginx，不改系統站台）。
 
 `IMPORT_ROOTS` 是逗號分隔的掃描根目錄，只有資料庫沒有非空 `settings.import_roots` 時才用。`IMPORT_ALLOWED_BASES` 用冒號或逗號分隔，預設 `/audio`，只限制管理頁可以改選的路徑。`settings.import_timezone` 預設 `UTC`（`UTC` 或 `Asia/Taipei`），只影響新的 airband；舊版路徑仍是台北時間。有非空的資料庫根目錄就蓋過環境變數。
 
@@ -87,4 +87,4 @@ python -m worker eval-cer --model small --set DIR --json /tmp/cer.json
 
 ## 資源
 規劃：4 vCPU、8GB RAM、150GB 以上硬碟（14 天錄音約 70GB）。
-目前測試 VM（192.168.100.183）只有 3.8GB RAM（另有 2.6GB swap）、47GB 硬碟：**只適合功能測試**，放不下 14 天錄音。轉錄並行固定 1、small 模型。這台已實跑：`upgrade.sh` 多次成功、`backup.sh`、`python -m worker capacity`（輸出樣本不足）、`python -m worker eval-cer`（1 段）。沒有開拋棄式 VM 做乾淨離線安裝、升級回退演練或從零還原。CER 真實樣本（O-10／O-11，30 段）還沒放入。狀態表見 [`ACCEPTANCE_M9.md`](ACCEPTANCE_M9.md)。
+目前測試 VM 只有 3.8GB RAM（另有 2.6GB swap）、47GB 硬碟：**只適合功能測試**，放不下 14 天錄音。轉錄並行固定 1、small 模型。這台已實跑：`upgrade.sh` 多次成功、`backup.sh`、`python -m worker capacity`（輸出樣本不足）、`python -m worker eval-cer`（1 段）。沒有開拋棄式 VM 做乾淨離線安裝、升級回退演練或從零還原。CER 真實樣本（O-10／O-11，30 段）還沒放入。狀態表見 [`ACCEPTANCE_M9.md`](ACCEPTANCE_M9.md)。

@@ -16,3 +16,15 @@ dist/
 *.tmp
 *.part
 *.htpasswd
+
+# Local / secret material (never commit)
+.env.*
+!.env.example
+.DS_Store
+*.pem
+*.key
+id_rsa
+id_ed25519*
+*.ovpn
+wg0.conf
+*.wg
